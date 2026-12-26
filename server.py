@@ -1,9 +1,11 @@
-"""Zero-dependency HTTP backend bridging ProcessGymEnv, PIDController,
-VRFTTuner, and the interactive index.html visualization dashboard.
+"""HTTP backend bridging PlantDataInterface (Simulated FOPDT or Online 5s/8h),
+PIDController, VRFTTuner, and the interactive index.html visualization dashboard.
 
-Run:
+Run (default simulated plant):
     python server.py
-Then open http://127.0.0.1:8000 in your browser.
+
+Run (custom online 5-second live + 8-hour historical provider):
+    python server.py --provider my_online_adapter:MyPlantInterface --dt 5.0 --lookback-hours 8.0
 """
 
 from __future__ import annotations
@@ -19,18 +21,18 @@ import threading
 from typing import Any
 from urllib.parse import urlparse
 
+from data_interface import (
+    PlantDataInterface,
+    SimulatedPlantInterface,
+    load_interface_from_spec,
+)
 from pid_controller import (
     ClosedLoopRunner,
     PIDConfig,
     PIDController,
     compute_trajectory_kpis,
 )
-from plant_env import (
-    ProcessGymEnv,
-    build_comparison_profile,
-    default_initial_pid,
-    generate_closed_loop_data,
-)
+from plant_env import build_comparison_profile, default_initial_pid
 from vrft_tuner import VRFTResult, VRFTTuner
 
 
@@ -39,19 +41,23 @@ INDEX_HTML_PATH = BASE_DIR / "index.html"
 
 
 class SimulationSession:
-    """Thread-safe holder for the active unknown plant, training data, and live sim."""
+    """Thread-safe holder for the active data interface, training data, and live loop."""
 
-    def __init__(self) -> None:
+    def __init__(self, data_interface: PlantDataInterface | None = None) -> None:
         self.lock = threading.Lock()
-        self.dt = 0.5
+        self.interface: PlantDataInterface = (
+            SimulatedPlantInterface(dt=0.5, lookback_hours=8.0)
+            if data_interface is None
+            else data_interface
+        )
+        self.dt = float(self.interface.dt)
         self.plant_seed: int | None = None
-        self.env: ProcessGymEnv | None = None
         self.training_data: dict[str, Any] | None = None
         self.initial_pid_cfg: dict[str, Any] = default_initial_pid(dt=self.dt)
         self.vrft_result: VRFTResult | None = None
         self.comparison: dict[str, Any] | None = None
         self.live_controller: PIDController | None = None
-        self.live_mode: str = "vrft_pid"
+        self.live_mode: str = "initial_pid"
         self.current_y: float = 0.0
         self.last_u: float = 0.0
         self.last_error: float = 0.0
@@ -65,8 +71,17 @@ class SimulationSession:
             "saturated_high": [],
         }
         self._tuner = VRFTTuner(deriv_filter_alpha=0.5)
-        # Initialize with a ready-to-use random plant + closed-loop dataset
-        self.create_new_plant(seed=None, auto_collect=True)
+
+        if self.interface.is_simulated:
+            self.create_new_plant(seed=None, auto_collect=True)
+        else:
+            self.reset_live_sim()
+            try:
+                self.collect_training_data(
+                    lookback_hours=self.interface.lookback_hours
+                )
+            except NotImplementedError:
+                pass
 
     def _make_controller(self, cfg_dict: dict[str, Any]) -> PIDController:
         return PIDController(
@@ -95,13 +110,23 @@ class SimulationSession:
     def create_new_plant(
         self, seed: int | None = None, auto_collect: bool = True
     ) -> dict[str, Any]:
+        if not self.interface.is_simulated:
+            # In online mode, just refresh historical data from the connected interface
+            self.collect_training_data(lookback_hours=self.interface.lookback_hours)
+            return self.get_state_dict()
+
         if seed is None:
             seed = random.SystemRandom().randint(1, 999999)
         else:
             seed = int(seed)
 
         self.plant_seed = seed
-        self.env = ProcessGymEnv(seed=seed, dt=self.dt, noise_std=0.25)
+        self.interface = SimulatedPlantInterface(
+            seed=seed,
+            dt=self.dt,
+            noise_std=0.25,
+            lookback_hours=self.interface.lookback_hours,
+        )
         self.initial_pid_cfg = default_initial_pid(dt=self.dt)
         self.vrft_result = None
         self.comparison = None
@@ -117,110 +142,123 @@ class SimulationSession:
     def collect_training_data(
         self,
         duration: float = 300.0,
+        lookback_hours: float | None = None,
         seed: int | None = None,
         initial_pid: dict[str, float] | None = None,
     ) -> dict[str, Any]:
-        if self.env is None:
-            self.create_new_plant(auto_collect=False)
-        assert self.env is not None
-
         if initial_pid:
             merged = default_initial_pid(dt=self.dt)
             merged.update(initial_pid)
             self.initial_pid_cfg = merged
 
-        data_seed = seed if seed is not None else random.SystemRandom().randint(1, 999999)
-        self.training_data = generate_closed_loop_data(
-            self.env,
+        hours = (
+            self.interface.lookback_hours
+            if lookback_hours is None
+            else float(lookback_hours)
+        )
+        data_seed = (
+            seed if seed is not None else random.SystemRandom().randint(1, 999999)
+        )
+        self.training_data = self.interface.fetch_historical_closed_loop(
+            lookback_hours=hours,
             duration=float(duration),
             seed=data_seed,
             initial_pid=self.initial_pid_cfg,
-            noise_std=0.25,
-            disturbance_std=0.4,
+            include_quiet_margins=True,
         )
-        self.initial_pid_cfg = dict(self.training_data["initial_pid"])
-        self.initial_pid_cfg["dt"] = self.dt
+        self.initial_pid_cfg = dict(
+            self.training_data.get("initial_pid", default_initial_pid(dt=self.dt))
+        )
+        self.initial_pid_cfg["dt"] = float(self.training_data.get("dt", self.dt))
         return self.training_data
 
     def tune_vrft(
         self,
         tau_m: float | None = None,
         target_max_sp: float | None = None,
-        allow_derivative: bool = True,
+        allow_integral: bool = False,
+        bounds: list[list[float]] | None = None,
+        select_excited_window: bool = True,
     ) -> dict[str, Any]:
-        if self.env is None:
-            self.create_new_plant(auto_collect=True)
         if self.training_data is None:
             self.collect_training_data()
-        assert self.env is not None and self.training_data is not None
+        assert self.training_data is not None
 
         td = self.training_data
         result = self._tuner.tune(
             u=td["u"],
             y=td["y"],
             dt=td["dt"],
-            r=td["r"],
+            r=td.get("r"),
+            bounds=bounds,
             tau_m=tau_m,
             target_max_sp=target_max_sp,
             output_low_limit=0.0,
-            allow_derivative=allow_derivative,
+            allow_integral=bool(allow_integral),
+            select_excited_window=bool(select_excited_window),
         )
         self.vrft_result = result
 
-        # Synchronized Before vs After comparison on the EXACT same unknown plant
-        comp_seed = (self.plant_seed or 42) + 505
-        setpoints, disturbances = build_comparison_profile(
-            duration=180.0,
-            dt=self.dt,
-            seed=comp_seed,
-            disturbance_scale=1.0,
+        # Synchronized Before vs After comparison (available in simulated mode)
+        env_template = self.interface.clone_for_comparison(
+            seed=(self.plant_seed or 42) + 505
         )
+        if env_template is not None:
+            comp_seed = (self.plant_seed or 42) + 505
+            setpoints, disturbances = build_comparison_profile(
+                duration=180.0,
+                dt=self.dt,
+                seed=comp_seed,
+                disturbance_scale=1.0,
+            )
 
-        env_init = self.env.clone_with_same_plant(seed=comp_seed + 1)
-        ctrl_init = self._make_controller(self.initial_pid_cfg)
-        ep_init = ClosedLoopRunner(env_init, ctrl_init).run_episode(
-            setpoints=setpoints,
-            disturbances=disturbances,
-            add_noise=True,
-            seed=comp_seed + 1,
-        )
+            env_init = env_template.clone_with_same_plant(seed=comp_seed + 1)
+            ctrl_init = self._make_controller(self.initial_pid_cfg)
+            ep_init = ClosedLoopRunner(env_init, ctrl_init).run_episode(
+                setpoints=setpoints,
+                disturbances=disturbances,
+                add_noise=True,
+                seed=comp_seed + 1,
+            )
 
-        env_vrft = self.env.clone_with_same_plant(seed=comp_seed + 1)
-        ctrl_vrft = self._make_controller(result.to_dict())
-        ep_vrft = ClosedLoopRunner(env_vrft, ctrl_vrft).run_episode(
-            setpoints=setpoints,
-            disturbances=disturbances,
-            add_noise=True,
-            seed=comp_seed + 1,
-        )
+            env_vrft = env_template.clone_with_same_plant(seed=comp_seed + 1)
+            ctrl_vrft = self._make_controller(result.to_dict())
+            ep_vrft = ClosedLoopRunner(env_vrft, ctrl_vrft).run_episode(
+                setpoints=setpoints,
+                disturbances=disturbances,
+                add_noise=True,
+                seed=comp_seed + 1,
+            )
 
-        iae_init = ep_init["kpis"]["iae"]
-        iae_vrft = ep_vrft["kpis"]["iae"]
-        iae_improv = (
-            round(100.0 * (iae_init - iae_vrft) / max(iae_init, 1e-6), 1)
-            if iae_init > 0
-            else 0.0
-        )
+            iae_init = ep_init["kpis"]["iae"]
+            iae_vrft = ep_vrft["kpis"]["iae"]
+            iae_improv = (
+                round(100.0 * (iae_init - iae_vrft) / max(iae_init, 1e-6), 1)
+                if iae_init > 0
+                else 0.0
+            )
 
-        rmse_init = ep_init["kpis"]["rmse"]
-        rmse_vrft = ep_vrft["kpis"]["rmse"]
-        rmse_improv = (
-            round(100.0 * (rmse_init - rmse_vrft) / max(rmse_init, 1e-6), 1)
-            if rmse_init > 0
-            else 0.0
-        )
+            rmse_init = ep_init["kpis"]["rmse"]
+            rmse_vrft = ep_vrft["kpis"]["rmse"]
+            rmse_improv = (
+                round(100.0 * (rmse_init - rmse_vrft) / max(rmse_init, 1e-6), 1)
+                if rmse_init > 0
+                else 0.0
+            )
 
-        self.comparison = {
-            "t": ep_init["t"],
-            "sp": setpoints,
-            "disturbance": disturbances,
-            "initial": ep_init,
-            "vrft": ep_vrft,
-            "improvements": {
-                "iae_reduction_pct": iae_improv,
-                "rmse_reduction_pct": rmse_improv,
-            },
-        }
+            self.comparison = {
+                "t": ep_init["t"],
+                "sp": setpoints,
+                "disturbance": disturbances,
+                "initial": ep_init,
+                "vrft": ep_vrft,
+                "improvements": {
+                    "iae_reduction_pct": iae_improv,
+                    "rmse_reduction_pct": rmse_improv,
+                },
+            }
+        else:
+            self.comparison = None
 
         return {
             "vrft_result": result.to_dict(),
@@ -229,9 +267,17 @@ class SimulationSession:
         }
 
     def reset_live_sim(self) -> dict[str, Any]:
-        assert self.env is not None
         live_seed = (self.plant_seed or 1) + 9001
-        obs, info = self.env.reset(seed=live_seed, initial_y=0.0, initial_u=0.0)
+        res = self.interface.reset(seed=live_seed, initial_y=0.0, initial_u=0.0)
+        info = res.get("info", {})
+        obs = float(res.get("obs", 0.0))
+        if not self.interface.is_simulated:
+            try:
+                sample = self.interface.read_live_measurement()
+                obs = float(sample["y"])
+            except Exception:
+                obs = 0.0
+
         self.current_y = obs
         self.last_u = 0.0
         self.last_error = 0.0
@@ -243,13 +289,14 @@ class SimulationSession:
         self.live_controller = self._make_controller(active_cfg)
         self.live_controller.reset(initial_output=0.0)
         self._clear_live_history()
+        buf = info.get("delay_buffer", [0.0] * self.interface.delay_steps)
         return {
             "y": round(obs, 4),
             "u": 0.0,
             "u_delayed": 0.0,
             "t": 0.0,
-            "delay_steps": self.env.delay_steps,
-            "delay_buffer": [round(v, 2) for v in info["delay_buffer"]],
+            "delay_steps": self.interface.delay_steps,
+            "delay_buffer": [round(float(v), 2) for v in buf],
             "mode": self.live_mode,
         }
 
@@ -296,7 +343,7 @@ class SimulationSession:
             )
 
     def step_live(self, payload: dict[str, Any]) -> dict[str, Any]:
-        assert self.env is not None and self.live_controller is not None
+        assert self.live_controller is not None
         mode = str(payload.get("mode", self.live_mode))
         setpoint = float(payload.get("setpoint", 50.0))
         manual_u = float(payload.get("manual_u", self.last_u))
@@ -310,10 +357,15 @@ class SimulationSession:
 
         steps_out: list[dict[str, Any]] = []
         for idx in range(n_steps):
-            # Apply one-shot manual disturbance impulse on the first sub-step
             dist_arg: float | None = None
             if manual_dist is not None and idx == 0:
                 dist_arg = float(manual_dist)
+
+            if not self.interface.is_simulated:
+                sample = self.interface.read_live_measurement()
+                self.current_y = float(sample["y"])
+                if sample.get("sp") is not None:
+                    setpoint = float(sample["sp"])
 
             if mode == "open_loop":
                 u_cmd = min(max(manual_u, 0.0), 100.0)
@@ -325,6 +377,7 @@ class SimulationSession:
                 sat_high = False
                 sat_low = False
                 high_lim = 100.0
+                active_params = None
             else:
                 ctrl = self.live_controller.compute(
                     setpoint=setpoint, measurement=self.current_y
@@ -338,29 +391,56 @@ class SimulationSession:
                 sat_high = bool(ctrl["saturated_high"])
                 sat_low = bool(ctrl["saturated_low"])
                 high_lim = float(ctrl["output_high_limit"])
+                active_params = self.live_controller.config.to_dict()
 
-            next_obs, reward, terminated, truncated, info = self.env.step(
-                action=u_cmd,
+            write_res = self.interface.write_pid_output(
+                u=u_cmd,
+                pid_params=active_params,
                 disturbance=dist_arg,
                 auto_disturbance=auto_dist,
                 disturbance_scale=dist_scale,
                 add_noise=True,
             )
+
+            if self.interface.is_simulated:
+                info = write_res["info"]
+                next_obs = float(write_res["y"])
+                reward = float(write_res["reward"])
+                terminated = bool(write_res["terminated"])
+                truncated = bool(write_res["truncated"])
+                t_val = round(float(info["t"]), 4)
+                step_num = int(info["step"])
+                y_clean = round(float(info["y_clean"]), 4)
+                u_del = round(float(info["u_delayed"]), 4)
+                dist_val = round(float(info["disturbance"]), 4)
+                delay_buf = [round(float(v), 2) for v in info["delay_buffer"]]
+            else:
+                next_obs = float(write_res.get("y_next", self.current_y))
+                reward = -abs(next_obs - setpoint)
+                terminated = False
+                truncated = False
+                step_num = int(write_res.get("step", len(self.live_history["t"]) + 1))
+                t_val = round(float(write_res.get("t", step_num * self.dt)), 4)
+                y_clean = round(next_obs, 4)
+                u_del = round(u_cmd, 4)
+                dist_val = 0.0
+                delay_buf = [round(u_cmd, 2)]
+
             self.current_y = next_obs
             self.last_u = u_cmd
             self.last_error = err
 
             rec = {
-                "t": round(info["t"], 4),
-                "step": info["step"],
+                "t": t_val,
+                "step": step_num,
                 "mode": mode,
                 "sp": round(setpoint, 3),
                 "y": round(next_obs, 4),
-                "y_clean": round(info["y_clean"], 4),
+                "y_clean": y_clean,
                 "u": round(u_cmd, 4),
                 "u_raw": round(u_raw, 4),
-                "u_delayed": round(info["u_delayed"], 4),
-                "disturbance": round(info["disturbance"], 4),
+                "u_delayed": u_del,
+                "disturbance": dist_val,
                 "error": round(err, 4),
                 "p_term": round(p_term, 3),
                 "i_term": round(i_term, 3),
@@ -371,7 +451,7 @@ class SimulationSession:
                 "reward": round(reward, 4),
                 "terminated": terminated,
                 "truncated": truncated,
-                "delay_buffer": [round(v, 2) for v in info["delay_buffer"]],
+                "delay_buffer": delay_buf,
             }
             steps_out.append(rec)
 
@@ -383,7 +463,6 @@ class SimulationSession:
             h["u_delayed"].append(rec["u_delayed"])
             h["disturbance"].append(rec["disturbance"])
             h["saturated_high"].append(rec["saturated_high"])
-            # Bound server-side rolling KPI window
             max_hist = 400
             if len(h["t"]) > max_hist:
                 for key in h:
@@ -401,7 +480,7 @@ class SimulationSession:
         return {
             "steps": steps_out,
             "kpis": kpis,
-            "delay_steps": self.env.delay_steps,
+            "delay_steps": self.interface.delay_steps,
             "mode": mode,
         }
 
@@ -409,8 +488,9 @@ class SimulationSession:
         return {
             "dt": self.dt,
             "plant_seed": self.plant_seed,
-            "has_plant": self.env is not None,
-            "delay_steps": self.env.delay_steps if self.env is not None else 0,
+            "has_plant": True,
+            "data_source": self.interface.info_dict(),
+            "delay_steps": self.interface.delay_steps,
             "initial_pid": self.initial_pid_cfg,
             "vrft_result": self.vrft_result.to_dict() if self.vrft_result else None,
             "has_training_data": self.training_data is not None,
@@ -423,19 +503,17 @@ class SimulationSession:
         }
 
     def reveal_plant(self) -> dict[str, Any]:
-        if self.env is None:
-            return {}
-        return self.env.reveal_true_params()
+        revealed = self.interface.reveal_true_params()
+        return revealed if revealed is not None else {}
 
 
-SESSION = SimulationSession()
+SESSION: SimulationSession = SimulationSession()
 
 
 class VRFTRequestHandler(BaseHTTPRequestHandler):
     """HTTP handler serving index.html and JSON API endpoints."""
 
     def log_message(self, format: str, *args: Any) -> None:
-        # Keep console output concise
         return
 
     def _send_json(self, status: int, data: dict[str, Any]) -> None:
@@ -511,11 +589,18 @@ class VRFTRequestHandler(BaseHTTPRequestHandler):
 
                 if path == "/api/collect_data":
                     duration = float(body.get("duration", 300.0))
+                    raw_hours = body.get("lookback_hours", None)
+                    lookback_hours = (
+                        float(raw_hours) if raw_hours not in (None, "") else None
+                    )
                     raw_seed = body.get("seed", None)
                     seed = int(raw_seed) if raw_seed not in (None, "") else None
                     initial_pid = body.get("initial_pid", None)
                     td = SESSION.collect_training_data(
-                        duration=duration, seed=seed, initial_pid=initial_pid
+                        duration=duration,
+                        lookback_hours=lookback_hours,
+                        seed=seed,
+                        initial_pid=initial_pid,
                     )
                     self._send_json(HTTPStatus.OK, {"training_data": td})
                     return
@@ -527,11 +612,15 @@ class VRFTRequestHandler(BaseHTTPRequestHandler):
                     target_max_sp = (
                         float(raw_max_sp) if raw_max_sp not in (None, "") else None
                     )
-                    allow_d = bool(body.get("allow_derivative", True))
+                    allow_i = bool(body.get("allow_integral", False))
+                    bounds = body.get("bounds", None)
+                    select_pe = bool(body.get("select_excited_window", True))
                     res = SESSION.tune_vrft(
                         tau_m=tau_m,
                         target_max_sp=target_max_sp,
-                        allow_derivative=allow_d,
+                        allow_integral=allow_i,
+                        bounds=bounds,
+                        select_excited_window=select_pe,
                     )
                     self._send_json(HTTPStatus.OK, res)
                     return
@@ -556,7 +645,8 @@ class VRFTRequestHandler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="VRFT PID Tuning Web Server")
+    global SESSION
+    parser = argparse.ArgumentParser(description="VRFT PID/PD Tuning Web Server")
     parser.add_argument(
         "--host",
         default="127.0.0.1",
@@ -568,10 +658,38 @@ def main() -> None:
         default=int(os.environ.get("PORT", "8000")),
         help="TCP port to listen on (default: 8000)",
     )
+    parser.add_argument(
+        "--provider",
+        default="simulated",
+        help="Data provider: 'simulated' (default) or 'module_name:ClassName'",
+    )
+    parser.add_argument(
+        "--dt",
+        type=float,
+        default=None,
+        help="Sampling period in seconds (default: 0.5 for simulated, 5.0 for online)",
+    )
+    parser.add_argument(
+        "--lookback-hours",
+        type=float,
+        default=8.0,
+        help="Historical lookback window in hours for online mode (default: 8.0)",
+    )
     args = parser.parse_args()
 
+    iface = load_interface_from_spec(
+        spec=args.provider,
+        dt=args.dt,
+        lookback_hours=args.lookback_hours,
+    )
+    SESSION = SimulationSession(data_interface=iface)
+
     server = ThreadingHTTPServer((args.host, args.port), VRFTRequestHandler)
-    print(f"VRFT PID Workbench running at http://{args.host}:{args.port}")
+    print(f"VRFT PID/PD Workbench running at http://{args.host}:{args.port}")
+    print(
+        f"Data provider: {iface.name} "
+        f"(simulated={iface.is_simulated}, dt={iface.dt}s, lookback={iface.lookback_hours}h)"
+    )
     print("Press Ctrl+C to stop.")
     try:
         server.serve_forever()

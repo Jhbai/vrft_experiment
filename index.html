@@ -272,6 +272,42 @@
       border-radius: 6px;
       padding: 6px 8px;
     }
+    .bounds-grid {
+      display: grid;
+      grid-template-columns: 74px 1fr 1fr;
+      gap: 4px 6px;
+      align-items: center;
+      margin: 7px 0;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .bounds-grid input[type="number"] {
+      padding: 4px 6px;
+      font-size: 11.5px;
+    }
+    .bounds-hdr {
+      font-size: 10.5px;
+      color: #64748b;
+      text-align: center;
+      font-weight: 600;
+    }
+    .mode-pill {
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+      background: rgba(167, 139, 250, 0.16);
+      border: 1px solid rgba(167, 139, 250, 0.45);
+      color: #ddd6fe;
+    }
+    .pe-strip {
+      padding: 9px 13px;
+      background: rgba(52, 211, 153, 0.10);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      border-radius: 9px;
+      font-size: 12px;
+      color: #d1fae5;
+    }
 
     /* Main Workspace */
     .main {
@@ -502,10 +538,37 @@
           <span id="taum-val" style="color:var(--cyan);font-weight:700;">Auto</span>
         </div>
         <input id="slider-taum" type="range" min="1.5" max="20" step="0.5" value="6.0" disabled />
-        <div class="row" style="margin-top: 6px;">
-          <label class="check"><input id="chk-allow-d" type="checkbox" checked /> 啟用微分項 (PID)</label>
+        <div class="row-between" style="margin-top: 7px;">
+          <label class="check"><input id="chk-allow-i" type="checkbox" /> 啟用積分項 (I)</label>
+          <span id="vrft-mode-badge" class="mode-pill">PD（I 關 / D 開）</span>
         </div>
-        <div class="row" style="margin-top: 8px;">
+        <div class="row" style="margin-top: 4px;">
+          <label class="check"><input id="chk-pe-window" type="checkbox" checked /> 自動尋找充分激勵區段 (PE)</label>
+        </div>
+
+        <div class="bounds-grid">
+          <div style="font-weight:600;color:#cbd5e1;">Constraints</div>
+          <div class="bounds-hdr">Low</div>
+          <div class="bounds-hdr">High</div>
+
+          <div>Kp</div>
+          <input id="b-kp-lo" type="number" step="0.05" value="0.0" />
+          <input id="b-kp-hi" type="number" step="0.1" value="3.0" />
+
+          <div>Ki</div>
+          <input id="b-ki-lo" type="number" step="0.005" value="0.0" />
+          <input id="b-ki-hi" type="number" step="0.01" value="0.3" />
+
+          <div>Kd</div>
+          <input id="b-kd-lo" type="number" step="0.05" value="0.0" />
+          <input id="b-kd-hi" type="number" step="0.1" value="1.5" />
+
+          <div>HighLimit</div>
+          <input id="b-hl-lo" type="number" step="1" value="40" title="HighLimit_low" />
+          <input id="b-hl-hi" type="number" step="1" value="100" title="HighLimit_high" />
+        </div>
+
+        <div class="row" style="margin-top: 6px;">
           <button id="btn-tune" class="btn-emerald grow">執行 VRFT 最佳化</button>
         </div>
 
@@ -526,6 +589,8 @@
           <div class="diag-box"><div class="k">估測增益 (K̂)</div><div id="d-gain" class="v">-</div></div>
           <div class="diag-box"><div class="k">VRFT 擬合 R²</div><div id="d-r2" class="v">-</div></div>
           <div class="diag-box"><div class="k">目標 τm</div><div id="d-taum" class="v">-</div></div>
+          <div class="diag-box"><div class="k">PE 選取區段</div><div id="d-pe-range" class="v" style="font-size:11.5px;">-</div></div>
+          <div class="diag-box"><div class="k">PE SNR / 分數</div><div id="d-pe-snr" class="v" style="font-size:11.5px;">-</div></div>
         </div>
         <div id="vrft-notes" class="notes-box" style="display:none;"></div>
       </section>
@@ -713,12 +778,16 @@
 
       <!-- TAB 3: Training Data -->
       <div id="tab-training" class="tab-panel">
+        <div id="pe-summary-strip" class="pe-strip">
+          執行 VRFT 後，下方綠色底色區間將標示演算法自動選取的「充分激勵區段 (Persistent Excitation Window)」。
+        </div>
         <div class="chart-card">
           <div class="chart-head">
             <span class="chart-title">閉迴路訓練資料：設定值 r(t) 與實際量測輸出 y(t)</span>
             <div class="legend">
               <span class="legend-item"><span class="swatch dashed" style="border-color:var(--amber);"></span>r(t)</span>
               <span class="legend-item"><span class="swatch" style="background:var(--cyan);"></span>y(t)</span>
+              <span class="legend-item"><span class="swatch" style="background:rgba(52,211,153,0.45);height:10px;"></span>PE 選取區段</span>
             </div>
           </div>
           <div class="canvas-wrap"><canvas id="cv-tr-y"></canvas></div>
@@ -886,6 +955,26 @@
         ctx.moveTo(padL, py0);
         ctx.lineTo(padL + plotW, py0);
         ctx.stroke();
+      }
+
+      // Highlight window (e.g. Persistent Excitation selected segment)
+      if (opts.highlightRange && xArr.length >= 2) {
+        const [hs, he] = opts.highlightRange;
+        const px1 = Math.max(padL, toX(hs));
+        const px2 = Math.min(padL + plotW, toX(he));
+        if (px2 > px1) {
+          ctx.fillStyle = "rgba(52, 211, 153, 0.13)";
+          ctx.fillRect(px1, padT, px2 - px1, plotH);
+          ctx.save();
+          ctx.strokeStyle = "rgba(52, 211, 153, 0.65)";
+          ctx.lineWidth = 1.2;
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          ctx.moveTo(px1, padT); ctx.lineTo(px1, padT + plotH);
+          ctx.moveTo(px2, padT); ctx.lineTo(px2, padT + plotH);
+          ctx.stroke();
+          ctx.restore();
+        }
       }
 
       // Saturation shading
@@ -1095,10 +1184,24 @@
     function renderTraining() {
       const td = state.trainingData;
       if (!td) return;
+      let hlRange = null;
+      const ex = state.vrftResult && state.vrftResult.excitation;
+      if (ex && ex.enabled) {
+        hlRange = [ex.start_time, ex.end_time];
+        const warn = ex.warning ? ` ⚠️ ${ex.warning}` : " ✅ 激勵充足";
+        $("pe-summary-strip").innerHTML =
+          `<strong>PE 自動選取區段：</strong>${ex.start_time.toFixed(1)} s ～ ${ex.end_time.toFixed(1)} s ` +
+          `（${ex.selected_samples} / ${ex.total_samples} 筆）· ` +
+          `SNR = <strong>${ex.snr_y.toFixed(1)}</strong> · 分數 = <strong>${ex.excitation_score.toFixed(2)}</strong> · ${warn}`;
+      } else {
+        $("pe-summary-strip").textContent =
+          "執行 VRFT 後，下方綠色底色區間將標示演算法自動選取的「充分激勵區段 (Persistent Excitation Window)」。";
+      }
       drawChart("cv-tr-y", {
         x: td.t,
         yMin: 0,
         minSpan: 30,
+        highlightRange: hlRange,
         series: [
           { data: td.r, color: "#fbbf24", width: 1.6, dash: [6, 4] },
           { data: td.y, color: "#38bdf8", width: 2.0 },
@@ -1108,6 +1211,7 @@
         x: td.t,
         yMin: 0,
         yMax: 105,
+        highlightRange: hlRange,
         series: [
           { data: td.u_delayed, color: "#a78bfa", width: 1.5, dash: [5, 3] },
           { data: td.u, color: "#34d399", width: 2.0 },
@@ -1133,6 +1237,14 @@
         $("d-gain").textContent = res.estimated_dc_gain.toFixed(3);
         $("d-r2").textContent = res.vrft_fit_r2.toFixed(3);
         $("d-taum").textContent = `${res.tau_m.toFixed(2)} s`;
+        const ex = res.excitation;
+        if (ex && ex.enabled) {
+          $("d-pe-range").textContent = `${ex.start_time.toFixed(0)}–${ex.end_time.toFixed(0)}s`;
+          $("d-pe-snr").textContent = `${ex.snr_y.toFixed(1)} / ${ex.excitation_score.toFixed(1)}`;
+        } else {
+          $("d-pe-range").textContent = "全部區段";
+          $("d-pe-snr").textContent = "-";
+        }
         $("mode-vrft").disabled = false;
         if (res.notes && res.notes.length) {
           $("vrft-notes").style.display = "block";
@@ -1141,7 +1253,7 @@
           $("vrft-notes").style.display = "none";
         }
       } else {
-        ["p-vrft-kp", "p-vrft-ki", "p-vrft-kd", "p-vrft-hi", "d-delay", "d-gain", "d-r2", "d-taum"].forEach(id => $(id).textContent = "-");
+        ["p-vrft-kp", "p-vrft-ki", "p-vrft-kd", "p-vrft-hi", "d-delay", "d-gain", "d-r2", "d-taum", "d-pe-range", "d-pe-snr"].forEach(id => $(id).textContent = "-");
         $("vrft-notes").style.display = "none";
         $("mode-vrft").disabled = true;
       }
@@ -1260,7 +1372,11 @@
       state.trainingData = s.training_data;
       state.comparison = s.comparison;
       state.mode = s.live_mode || "initial_pid";
-      if (state.connected && s.plant_seed !== undefined) {
+      if (state.connected && s.data_source) {
+        const src = s.data_source.is_simulated ? `Simulated` : `Online`;
+        const seedTag = s.plant_seed !== null && s.plant_seed !== undefined ? ` #${s.plant_seed}` : "";
+        $("conn-text").textContent = `${src}${seedTag} · dt=${s.dt}s`;
+      } else if (state.connected && s.plant_seed !== undefined) {
         $("conn-text").textContent = `已連線 · Seed #${s.plant_seed}`;
       }
       updateParamCards();
@@ -1377,6 +1493,20 @@
       await refreshReveal();
     });
 
+    $("chk-allow-i").addEventListener("change", (e) => {
+      const on = e.target.checked;
+      $("vrft-mode-badge").textContent = on ? "PID（I 開 / D 開）" : "PD（I 關 / D 開）";
+    });
+
+    function readBoundsInput() {
+      return [
+        [Number($("b-kp-lo").value), Number($("b-kp-hi").value)],
+        [Number($("b-ki-lo").value), Number($("b-ki-hi").value)],
+        [Number($("b-kd-lo").value), Number($("b-kd-hi").value)],
+        [Number($("b-hl-hi").value), Number($("b-hl-lo").value)],
+      ];
+    }
+
     $("btn-tune").addEventListener("click", async () => {
       $("btn-tune").disabled = true;
       $("btn-tune").textContent = "最佳化計算中...";
@@ -1384,7 +1514,9 @@
         const autoTaum = $("chk-auto-taum").checked;
         const payload = {
           tau_m: autoTaum ? null : Number($("slider-taum").value),
-          allow_derivative: $("chk-allow-d").checked,
+          allow_integral: $("chk-allow-i").checked,
+          select_excited_window: $("chk-pe-window").checked,
+          bounds: readBoundsInput(),
         };
         const res = await api("/api/tune_vrft", "POST", payload);
         state.vrftResult = res.vrft_result;
@@ -1393,6 +1525,7 @@
         updateParamCards();
         setMode("vrft_pid");
         renderComparison();
+        renderTraining();
         switchTab("compare");
       } catch (err) {
         alert(`VRFT 最佳化失敗: ${err.message}`);

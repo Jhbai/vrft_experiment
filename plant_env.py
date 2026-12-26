@@ -345,20 +345,38 @@ def build_training_setpoints(
     n_samples: int,
     dt: float,
     seed: int | None = None,
+    include_quiet_margins: bool = True,
 ) -> list[float]:
-    """Generate a persistently exciting multi-step + subtle multi-sine setpoint."""
+    """Generate a multi-step + multi-sine setpoint profile.
+
+    When include_quiet_margins=True, adds a quiet steady-state lead-in (~15%)
+    and tail (~10%) so the Persistent Excitation (PE) detector can demonstrate
+    trimming unexcited regions before VRFT tuning.
+    """
     rng = random.Random(seed)
     levels = [30.0, 55.0, 35.0, 65.0, 45.0, 25.0, 60.0, 40.0, 55.0, 35.0]
-    # Segment lengths scaled to sample count so all steps appear cleanly
     n_segs = len(levels)
-    base_len = max(1, n_samples // n_segs)
     r: list[float] = []
+
+    if include_quiet_margins and n_samples >= 200:
+        lead_len = int(round(0.15 * n_samples))
+        tail_len = int(round(0.10 * n_samples))
+        mid_len = n_samples - lead_len - tail_len
+    else:
+        lead_len = 0
+        tail_len = 0
+        mid_len = n_samples
+
+    base_len = max(1, mid_len // n_segs)
 
     p1 = rng.uniform(0.0, 2.0 * math.pi)
     p2 = rng.uniform(0.0, 2.0 * math.pi)
     p3 = rng.uniform(0.0, 2.0 * math.pi)
 
-    for k in range(n_samples):
+    for _ in range(lead_len):
+        r.append(35.0)
+
+    for k in range(mid_len):
         seg_idx = min(n_segs - 1, k // base_len)
         t = k * dt
         # Mild multi-sine dither excites frequencies around crossover
@@ -369,6 +387,10 @@ def build_training_setpoints(
         )
         val = levels[seg_idx] + dither
         r.append(round(min(max(val, 15.0), 80.0), 4))
+
+    for _ in range(tail_len):
+        r.append(35.0)
+
     return r
 
 
@@ -440,6 +462,7 @@ def generate_closed_loop_data(
     initial_pid: dict[str, float] | None = None,
     noise_std: float | None = None,
     disturbance_std: float = 0.4,
+    include_quiet_margins: bool = True,
 ) -> dict[str, Any]:
     """Collect closed-loop operational data {t, r, y, u, u_delayed, disturbance}.
 
@@ -479,7 +502,12 @@ def generate_closed_loop_data(
     controller.reset(initial_output=0.0)
     obs, _ = env.reset(seed=seed, initial_y=0.0, initial_u=0.0)
 
-    r_seq = build_training_setpoints(n_samples=n_samples, dt=dt, seed=seed)
+    r_seq = build_training_setpoints(
+        n_samples=n_samples,
+        dt=dt,
+        seed=seed,
+        include_quiet_margins=include_quiet_margins,
+    )
     dist_rng = random.Random(None if seed is None else seed + 7777)
 
     t_list: list[float] = []

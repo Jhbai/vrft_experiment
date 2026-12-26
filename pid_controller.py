@@ -91,7 +91,9 @@ class PIDController:
         low = self.config.output_low_limit
         high = self.config.output_high_limit
 
-        if bumpless and self._initialized:
+        if self.config.ki <= 0.0:
+            self._integral = 0.0
+        elif bumpless and self._initialized:
             new_p = self.config.kp * prev_e
             new_d = self.config.kd * self._prev_deriv
             target_i = prev_u - new_p - new_d
@@ -107,7 +109,10 @@ class PIDController:
         self._last_output = u_clamped
         self._prev_error = float(error)
         self._prev_deriv = 0.0
-        self._integral = min(max(u_clamped - self.config.kp * error, low), high)
+        if self.config.ki <= 0.0:
+            self._integral = 0.0
+        else:
+            self._integral = min(max(u_clamped - self.config.kp * error, low), high)
         self._initialized = True
 
     def compute(self, setpoint: float, measurement: float) -> dict[str, Any]:
@@ -130,17 +135,22 @@ class PIDController:
         d_filt = gamma * self._prev_deriv + (1.0 - gamma) * raw_d
         d_term = cfg.kd * d_filt
 
-        cand_integral = self._integral + cfg.ki * dt * error
-        u_raw = p_term + cand_integral + d_term
-        u_clamped = min(max(u_raw, low), high)
-
-        # Conditional integration anti-windup + integral state clamping
-        saturating_high = (u_raw > high + 1e-9) and (error > 0.0)
-        saturating_low = (u_raw < low - 1e-9) and (error < 0.0)
-        if not saturating_high and not saturating_low:
-            self._integral = min(max(cand_integral, low), high)
+        if cfg.ki <= 0.0:
+            # Pure PD mode when integral switch is OFF
+            self._integral = 0.0
+            cand_integral = 0.0
+            u_raw = p_term + d_term
         else:
-            self._integral = min(max(self._integral, low), high)
+            cand_integral = self._integral + cfg.ki * dt * error
+            u_raw = p_term + cand_integral + d_term
+
+            # Conditional integration anti-windup + integral state clamping
+            saturating_high = (u_raw > high + 1e-9) and (error > 0.0)
+            saturating_low = (u_raw < low - 1e-9) and (error < 0.0)
+            if not saturating_high and not saturating_low:
+                self._integral = min(max(cand_integral, low), high)
+            else:
+                self._integral = min(max(self._integral, low), high)
 
         # Recompute final output with accepted integral state
         u_final_raw = p_term + self._integral + d_term
