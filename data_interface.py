@@ -1,11 +1,11 @@
-"""Pluggable plant data interface separating VRFT/PID logic from the data source.
+"""Pluggable dual-side Acid-Base pH plant data interface.
 
 Default:
-    SimulatedPlantInterface  -> wraps the random unknown FOPDT ProcessGymEnv.
+    SimulatedPlantInterface -> wraps the unknown dual-channel FOPDT pH ProcessGymEnv.
 
-Production / Online (5-second live loop + 8-hour historical closed-loop pull):
-    OnlinePlantInterface     -> subclass or pass callbacks for PLC/SCADA/OPC-UA/DB.
-    OnlineControlLoop        -> standalone 5-second control & 8-hour re-tuning runner.
+Online / Real Plant (5-second live loop + 8-hour historical closed-loop pull):
+    OnlinePlantInterface    -> subclass or pass callbacks for DCS/PLC/OPC-UA/SQL/API.
+    OnlineControlLoop       -> standalone 5s Gap Control & 8h dual-VRFT tuning runner.
 """
 
 from __future__ import annotations
@@ -19,53 +19,54 @@ from typing import Any
 
 import numpy as np
 
-from pid_controller import PIDConfig, PIDController
-from plant_env import ProcessGymEnv, default_initial_pid, generate_closed_loop_data
+from pid_controller import DualGapPIDController, GapControllerConfig, PIDConfig
+from plant_env import ProcessGymEnv, default_initial_dual_pid, generate_closed_loop_data
 from vrft_tuner import vrft_tune
 
 
 class PlantDataInterface(ABC):
-    """Abstract interface between the VRFT/PID platform and a plant or data source."""
+    """Abstract interface between Dual-Side Gap Control / VRFT and a pH plant."""
 
-    name: str = "abstract"
+    name: str = "abstract_dual_ph"
     dt: float = 0.5
     is_simulated: bool = False
     lookback_hours: float = 8.0
 
     @property
-    def delay_steps(self) -> int:
+    def delay_steps_a(self) -> int:
+        return 1
+
+    @property
+    def delay_steps_b(self) -> int:
         return 1
 
     @abstractmethod
     def fetch_historical_closed_loop(
         self, lookback_hours: float = 8.0, **kwargs: Any
     ) -> dict[str, Any]:
-        """Fetch historical closed-loop operational data.
+        """Return historical closed-loop dual-side pH data.
 
-        Expected return dict keys:
-            dt (float), t (list[float]), y (list[float]), u (list[float]),
-            r (optional list[float]), u_delayed (optional list[float]),
-            disturbance (optional list[float]), initial_pid (optional dict),
-            n_samples (int).
+        Required keys: dt, y, ua, ub.
+        Recommended keys: t, ra, rb, sp_acid, sp_base, ua_delayed, ub_delayed,
+                          disturbance, initial_pid, n_samples.
         """
 
     @abstractmethod
     def read_live_measurement(self) -> dict[str, Any]:
-        """Read the latest plant measurement (called every `dt` seconds).
+        """Read latest online pH measurement (every `dt` seconds).
 
-        Expected return dict keys:
-            y (float), sp (optional float), u_feedback (optional float),
-            disturbance (optional float), timestamp (optional float).
+        Returns dict with keys: y, sp_acid (optional), sp_base (optional), timestamp.
         """
 
     @abstractmethod
     def write_pid_output(
         self,
-        u: float,
+        ua: float,
+        ub: float,
         pid_params: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> dict[str, Any]:
-        """Send computed valve opening `u` (and optional updated PID gains) online."""
+        """Write Acid (ua) and Base (ub) valve openings back to the plant."""
 
     def reset(self, **kwargs: Any) -> dict[str, Any]:
         return {"ok": True}
@@ -82,43 +83,52 @@ class PlantDataInterface(ABC):
             "is_simulated": self.is_simulated,
             "dt": self.dt,
             "lookback_hours": self.lookback_hours,
-            "delay_steps": self.delay_steps,
+            "delay_steps_a": self.delay_steps_a,
+            "delay_steps_b": self.delay_steps_b,
         }
 
 
 class SimulatedPlantInterface(PlantDataInterface):
-    """Default interface wrapping the random unknown FOPDT ProcessGymEnv."""
+    """Default interface wrapping the unknown dual-side Acid-Base pH FOPDT plant."""
 
     def __init__(
         self,
         seed: int | None = None,
         dt: float = 0.5,
-        noise_std: float = 0.25,
+        noise_std: float = 0.03,
         lookback_hours: float = 8.0,
     ) -> None:
-        self.name = "simulated_fopdt"
+        self.name = "simulated_dual_ph"
         self.dt = float(dt)
         self.noise_std = float(noise_std)
         self.is_simulated = True
         self.lookback_hours = float(lookback_hours)
         self.seed = seed
         self.env = ProcessGymEnv(seed=seed, dt=self.dt, noise_std=self.noise_std)
-        self._last_obs = 0.0
+        self._last_obs = 7.0
         self._last_info: dict[str, Any] = {}
 
     @property
-    def delay_steps(self) -> int:
-        return self.env.delay_steps
+    def delay_steps_a(self) -> int:
+        return self.env.delay_steps_a
+
+    @property
+    def delay_steps_b(self) -> int:
+        return self.env.delay_steps_b
 
     def reset(
         self,
         seed: int | None = None,
-        initial_y: float = 0.0,
-        initial_u: float = 0.0,
+        initial_y: float = 7.0,
+        initial_ua: float = 0.0,
+        initial_ub: float = 0.0,
         **kwargs: Any,
     ) -> dict[str, Any]:
         obs, info = self.env.reset(
-            seed=seed, initial_y=initial_y, initial_u=initial_u
+            seed=seed,
+            initial_y=initial_y,
+            initial_ua=initial_ua,
+            initial_ub=initial_ub,
         )
         self._last_obs = obs
         self._last_info = info
@@ -127,9 +137,9 @@ class SimulatedPlantInterface(PlantDataInterface):
     def fetch_historical_closed_loop(
         self,
         lookback_hours: float = 8.0,
-        duration: float = 300.0,
+        duration: float = 720.0,
         seed: int | None = None,
-        initial_pid: dict[str, float] | None = None,
+        initial_pid: dict[str, Any] | None = None,
         include_quiet_margins: bool = True,
         **kwargs: Any,
     ) -> dict[str, Any]:
@@ -139,7 +149,7 @@ class SimulatedPlantInterface(PlantDataInterface):
             seed=seed,
             initial_pid=initial_pid,
             noise_std=self.noise_std,
-            disturbance_std=0.4,
+            disturbance_std=0.015,
             include_quiet_margins=include_quiet_margins,
         )
 
@@ -151,7 +161,8 @@ class SimulatedPlantInterface(PlantDataInterface):
 
     def write_pid_output(
         self,
-        u: float,
+        ua: float,
+        ub: float,
         pid_params: dict[str, Any] | None = None,
         disturbance: float | None = None,
         auto_disturbance: bool = False,
@@ -160,7 +171,7 @@ class SimulatedPlantInterface(PlantDataInterface):
         **kwargs: Any,
     ) -> dict[str, Any]:
         next_obs, reward, terminated, truncated, info = self.env.step(
-            action=u,
+            action=(float(ua), float(ub)),
             disturbance=disturbance,
             auto_disturbance=auto_disturbance,
             disturbance_scale=disturbance_scale,
@@ -184,24 +195,13 @@ class SimulatedPlantInterface(PlantDataInterface):
 
 
 class OnlinePlantInterface(PlantDataInterface):
-    """Adapter template for connecting live 5-second online data & 8-hour history.
-
-    Either pass callables:
-        iface = OnlinePlantInterface(
-            fetch_history_fn=my_query_8h_history,
-            read_live_fn=my_read_pv_5s,
-            write_output_fn=my_write_valve_5s,
-            dt=5.0,
-            lookback_hours=8.0,
-        )
-    Or subclass `OnlinePlantInterface` and override the three methods.
-    """
+    """Adapter template for real online 5-second pH control & 8-hour historical logs."""
 
     def __init__(
         self,
         dt: float = 5.0,
         lookback_hours: float = 8.0,
-        name: str = "online_plant",
+        name: str = "online_dual_ph",
         fetch_history_fn: Callable[..., dict[str, Any]] | None = None,
         read_live_fn: Callable[[], dict[str, Any]] | None = None,
         write_output_fn: Callable[..., dict[str, Any]] | None = None,
@@ -224,42 +224,33 @@ class OnlinePlantInterface(PlantDataInterface):
         if self._fetch_history_fn is None:
             raise NotImplementedError(
                 "Implement fetch_historical_closed_loop() or pass fetch_history_fn "
-                "to pull the past 8 hours of closed-loop (y, u, r) data."
+                "returning {'dt', 'y', 'ua', 'ub', optional 'ra', 'rb', 'sp_acid', 'sp_base'}."
             )
         raw = self._fetch_history_fn(lookback_hours=hours, dt=self.dt, **kwargs)
         y_list = [float(v) for v in raw["y"]]
-        u_list = [float(v) for v in raw["u"]]
+        ua_list = [float(v) for v in raw["ua"]]
+        ub_list = [float(v) for v in raw["ub"]]
         n = len(y_list)
         dt_val = float(raw.get("dt", self.dt))
         t_list = (
             [float(v) for v in raw["t"]]
-            if "t" in raw and raw["t"] is not None
+            if raw.get("t") is not None
             else [round(k * dt_val, 3) for k in range(n)]
-        )
-        r_list = (
-            [float(v) for v in raw["r"]]
-            if "r" in raw and raw["r"] is not None
-            else y_list[:]
-        )
-        u_del = (
-            [float(v) for v in raw["u_delayed"]]
-            if "u_delayed" in raw and raw["u_delayed"] is not None
-            else u_list[:]
-        )
-        d_list = (
-            [float(v) for v in raw["disturbance"]]
-            if "disturbance" in raw and raw["disturbance"] is not None
-            else [0.0] * n
         )
         return {
             "dt": dt_val,
             "t": t_list,
-            "r": r_list,
             "y": y_list,
-            "u": u_list,
-            "u_delayed": u_del,
-            "disturbance": d_list,
-            "initial_pid": raw.get("initial_pid", default_initial_pid(dt=dt_val)),
+            "ua": ua_list,
+            "ub": ub_list,
+            "ra": [float(v) for v in raw["ra"]] if raw.get("ra") is not None else None,
+            "rb": [float(v) for v in raw["rb"]] if raw.get("rb") is not None else None,
+            "sp_acid": float(raw.get("sp_acid", 7.5)),
+            "sp_base": float(raw.get("sp_base", 6.5)),
+            "ua_delayed": [float(v) for v in raw["ua_delayed"]] if raw.get("ua_delayed") is not None else ua_list,
+            "ub_delayed": [float(v) for v in raw["ub_delayed"]] if raw.get("ub_delayed") is not None else ub_list,
+            "disturbance": [float(v) for v in raw["disturbance"]] if raw.get("disturbance") is not None else [0.0] * n,
+            "initial_pid": raw.get("initial_pid", default_initial_dual_pid(dt=dt_val)),
             "n_samples": n,
         }
 
@@ -267,128 +258,137 @@ class OnlinePlantInterface(PlantDataInterface):
         if self._read_live_fn is None:
             raise NotImplementedError(
                 "Implement read_live_measurement() or pass read_live_fn "
-                "to read the latest online PV every 5 seconds."
+                "returning {'y': pH, optional 'sp_acid', 'sp_base', 'timestamp'}."
             )
         sample = self._read_live_fn()
         return {
             "y": float(sample["y"]),
-            "sp": float(sample["sp"]) if "sp" in sample and sample["sp"] is not None else None,
-            "disturbance": float(sample.get("disturbance", 0.0)),
+            "sp_acid": float(sample["sp_acid"]) if sample.get("sp_acid") is not None else None,
+            "sp_base": float(sample["sp_base"]) if sample.get("sp_base") is not None else None,
             "timestamp": float(sample.get("timestamp", time.time())),
         }
 
     def write_pid_output(
         self,
-        u: float,
+        ua: float,
+        ub: float,
         pid_params: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> dict[str, Any]:
         if self._write_output_fn is None:
             raise NotImplementedError(
-                "Implement write_pid_output() or pass write_output_fn "
-                "to write valve opening u back to your DCS/PLC/API every 5 seconds."
+                "Implement write_pid_output(ua, ub) or pass write_output_fn."
             )
         self._step_counter += 1
-        ack = self._write_output_fn(u=float(u), pid_params=pid_params, **kwargs)
+        ack = self._write_output_fn(ua=float(ua), ub=float(ub), pid_params=pid_params, **kwargs)
         if pid_params is not None and self._push_pid_params_fn is not None:
             self._push_pid_params_fn(pid_params)
         return {
             "ok": True,
-            "u_written": float(u),
+            "ua_written": float(ua),
+            "ub_written": float(ub),
             "step": self._step_counter,
             "ack": ack,
         }
 
 
 class ExampleOnlinePlantInterface(OnlinePlantInterface):
-    """Runnable example showing how to connect an 8-hour historian + 5s live loop.
-
-    Replace the simulated body inside `_read_historian` / `read_live_measurement`
-    / `write_pid_output` with your OPC-UA, Modbus, SQL, InfluxDB, or REST API client.
-    """
+    """Runnable 8-hour (5760 @ 5s) Acid-Base pH historian + 5s live demo adapter."""
 
     def __init__(self, dt: float = 5.0, lookback_hours: float = 8.0) -> None:
-        super().__init__(dt=dt, lookback_hours=lookback_hours, name="example_online_5s")
-        self._sim_env = ProcessGymEnv(seed=2026, dt=dt, noise_std=0.2)
-        self._sim_y, _ = self._sim_env.reset(seed=2026, initial_y=0.0, initial_u=0.0)
-        self._last_u = 0.0
+        super().__init__(dt=dt, lookback_hours=lookback_hours, name="example_online_ph_5s")
+        self._sim_env = ProcessGymEnv(seed=2026, dt=dt, noise_std=0.03)
+        self._sim_y, _ = self._sim_env.reset(seed=2026, initial_y=7.0, initial_ua=0.0, initial_ub=0.0)
         self._t = 0.0
 
     def fetch_historical_closed_loop(
         self, lookback_hours: float | None = None, **kwargs: Any
     ) -> dict[str, Any]:
-        # Example: 8 hours at 5s sampling -> 5760 samples (mostly quiet + excited window)
         hours = self.lookback_hours if lookback_hours is None else float(lookback_hours)
-        n_total = max(200, int(round(hours * 3600.0 / self.dt)))
-        # Build synthetic 8h log: idle -> 1.5h excited -> idle
-        excited_len = min(n_total, max(160, int(round(1.5 * 3600.0 / self.dt))))
-        lead_len = max(0, (n_total - excited_len) // 2)
+        n_total = max(400, int(round(hours * 3600.0 / self.dt)))
+
+        # Synthesize ~1.5h active dual excitation embedded inside 8h mostly idle pH log
+        # Active window length ~= 2 * 0.75h = 1.5h (plus brief deadband between Acid & Base)
+        mid_dur = min(n_total * self.dt, 3.0 * 3600.0)
         data = generate_closed_loop_data(
             self._sim_env,
-            duration=excited_len * self.dt,
+            duration=mid_dur,
             seed=202601,
-            initial_pid={"kp": 0.2, "ki": 0.02, "kd": 0.0, "output_high_limit": 100.0},
-            noise_std=0.2,
-            disturbance_std=0.35,
-            include_quiet_margins=False,
+            initial_pid=default_initial_dual_pid(dt=self.dt),
+            noise_std=0.03,
+            disturbance_std=0.015,
+            include_quiet_margins=True,
         )
-        tail_len = n_total - lead_len - len(data["y"])
-        idle_y = [round(35.0 + 0.15 * math.sin(k * 0.05), 3) for k in range(lead_len)]
-        idle_u = [round(25.0 + 0.08 * math.cos(k * 0.05), 3) for k in range(lead_len)]
-        tail_y = [round(35.0 + 0.15 * math.sin(k * 0.05), 3) for k in range(tail_len)]
-        tail_u = [round(25.0 + 0.08 * math.cos(k * 0.05), 3) for k in range(tail_len)]
-        y_all = idle_y + data["y"] + tail_y
-        u_all = idle_u + data["u"] + tail_u
-        r_all = [35.0] * lead_len + data["r"] + [35.0] * tail_len
+        core_len = len(data["y"])
+        lead_len = max(0, (n_total - core_len) // 2)
+        tail_len = max(0, n_total - lead_len - core_len)
+
+        idle_y_l = [round(7.0 + 0.03 * math.sin(k * 0.04), 4) for k in range(lead_len)]
+        idle_y_r = [round(7.0 + 0.03 * math.cos(k * 0.04), 4) for k in range(tail_len)]
+        y_all = idle_y_l + data["y"] + idle_y_r
+        ua_all = [0.0] * lead_len + data["ua"] + [0.0] * tail_len
+        ub_all = [0.0] * lead_len + data["ub"] + [0.0] * tail_len
+        ra_all = [7.5] * lead_len + data["ra"] + [7.5] * tail_len
+        rb_all = [6.5] * lead_len + data["rb"] + [6.5] * tail_len
+        d_all = [0.0] * lead_len + data["disturbance"] + [0.0] * tail_len
         t_all = [round(k * self.dt, 2) for k in range(len(y_all))]
+
         return {
             "dt": self.dt,
             "t": t_all,
-            "r": r_all,
             "y": y_all,
-            "u": u_all,
-            "u_delayed": u_all,
-            "disturbance": [0.0] * len(y_all),
+            "ua": ua_all,
+            "ub": ub_all,
+            "ra": ra_all,
+            "rb": rb_all,
+            "sp_acid": 7.5,
+            "sp_base": 6.5,
+            "ua_delayed": ua_all,
+            "ub_delayed": ub_all,
+            "disturbance": d_all,
             "initial_pid": data["initial_pid"],
             "n_samples": len(y_all),
         }
 
     def read_live_measurement(self) -> dict[str, Any]:
-        return {"y": float(self._sim_y), "timestamp": self._t}
+        return {"y": float(self._sim_y), "sp_acid": 7.5, "sp_base": 6.5, "timestamp": self._t}
 
     def write_pid_output(
-        self, u: float, pid_params: dict[str, Any] | None = None, **kwargs: Any
+        self, ua: float, ub: float, pid_params: dict[str, Any] | None = None, **kwargs: Any
     ) -> dict[str, Any]:
-        self._last_u = float(u)
         next_obs, _, _, _, info = self._sim_env.step(
-            action=self._last_u, auto_disturbance=True, add_noise=True
+            action=(float(ua), float(ub)), auto_disturbance=True, add_noise=True
         )
         self._sim_y = next_obs
         self._t = float(info["t"])
-        return {"ok": True, "u_written": self._last_u, "y_next": next_obs, "t": self._t}
+        return {"ok": True, "ua_written": float(ua), "ub_written": float(ub), "y_next": next_obs, "t": self._t}
 
 
 class OnlineControlLoop:
-    """Headless production loop: tune from 8h history, then step PID every 5 seconds."""
+    """Headless runner: tune both Acid & Base from 8h history, then run 5s Gap Control."""
 
     def __init__(
         self,
         interface: PlantDataInterface,
-        initial_pid: dict[str, float] | None = None,
+        initial_pid: dict[str, Any] | None = None,
     ) -> None:
         self.interface = interface
-        cfg = default_initial_pid(dt=interface.dt)
+        cfg = default_initial_dual_pid(dt=interface.dt)
         if initial_pid:
-            cfg.update(initial_pid)
-        self.controller = PIDController(
-            PIDConfig(
-                kp=float(cfg["kp"]),
-                ki=float(cfg["ki"]),
-                kd=float(cfg["kd"]),
-                dt=interface.dt,
-                output_low_limit=float(cfg.get("output_low_limit", 0.0)),
-                output_high_limit=float(cfg.get("output_high_limit", 100.0)),
-                deriv_filter_alpha=float(cfg.get("deriv_filter_alpha", 0.5)),
+            if "acid" in initial_pid:
+                cfg["acid"].update(initial_pid["acid"])
+            if "base" in initial_pid:
+                cfg["base"].update(initial_pid["base"])
+            if "sp_acid" in initial_pid:
+                cfg["sp_acid"] = float(initial_pid["sp_acid"])
+            if "sp_base" in initial_pid:
+                cfg["sp_base"] = float(initial_pid["sp_base"])
+        self.controller = DualGapPIDController(
+            GapControllerConfig(
+                acid=PIDConfig(**cfg["acid"]),
+                base=PIDConfig(**cfg["base"]),
+                sp_acid=float(cfg["sp_acid"]),
+                sp_base=float(cfg["sp_base"]),
             )
         )
         self.last_tune_result: dict[str, Any] | None = None
@@ -397,27 +397,30 @@ class OnlineControlLoop:
         self,
         bounds: Sequence[Sequence[float]],
         lookback_hours: float = 8.0,
-        allow_integral: bool = False,
+        allow_integral_acid: bool = False,
+        allow_integral_base: bool = False,
         select_excited_window: bool = True,
-        tau_m: float | None = None,
     ) -> dict[str, Any]:
         hist = self.interface.fetch_historical_closed_loop(lookback_hours=lookback_hours)
         res = vrft_tune(
             y=np.asarray(hist["y"], dtype=float),
-            u=np.asarray(hist["u"], dtype=float),
+            ua=np.asarray(hist["ua"], dtype=float),
+            ub=np.asarray(hist["ub"], dtype=float),
             bounds=bounds,
             dt=float(hist.get("dt", self.interface.dt)),
-            r=np.asarray(hist["r"], dtype=float) if hist.get("r") is not None else None,
-            tau_m=tau_m,
-            allow_integral=allow_integral,
+            sp_acid=float(hist.get("sp_acid", self.controller.config.sp_acid)),
+            sp_base=float(hist.get("sp_base", self.controller.config.sp_base)),
+            ra=np.asarray(hist["ra"], dtype=float) if hist.get("ra") is not None else None,
+            rb=np.asarray(hist["rb"], dtype=float) if hist.get("rb") is not None else None,
+            allow_integral_acid=allow_integral_acid,
+            allow_integral_base=allow_integral_base,
             select_excited_window=select_excited_window,
         )
         self.controller.update_params(
-            kp=res["kp"],
-            ki=res["ki"],
-            kd=res["kd"],
-            output_high_limit=res["output_high_limit"],
-            output_low_limit=res["output_low_limit"],
+            acid_cfg=res["acid"],
+            base_cfg=res["base"],
+            sp_acid=res["sp_acid"],
+            sp_base=res["sp_base"],
             bumpless=True,
         )
         self.last_tune_result = res
@@ -425,7 +428,8 @@ class OnlineControlLoop:
 
     def run_forever(
         self,
-        setpoint_fn: Callable[[], float],
+        sp_acid_fn: Callable[[], float] = lambda: 7.5,
+        sp_base_fn: Callable[[], float] = lambda: 6.5,
         poll_interval_sec: float | None = None,
         max_cycles: int | None = None,
         on_cycle: Callable[[dict[str, Any]], None] | None = None,
@@ -438,19 +442,23 @@ class OnlineControlLoop:
         while max_cycles is None or cycle < max_cycles:
             sample = self.interface.read_live_measurement()
             pv = float(sample["y"])
-            sp = float(setpoint_fn())
-            ctrl = self.controller.compute(setpoint=sp, measurement=pv)
+            sp_a = float(sp_acid_fn())
+            sp_b = float(sp_base_fn())
+            ctrl = self.controller.compute(measurement=pv, sp_acid=sp_a, sp_base=sp_b)
             ack = self.interface.write_pid_output(
-                u=ctrl["u"], pid_params=self.last_tune_result
+                ua=ctrl["ua"],
+                ub=ctrl["ub"],
+                pid_params=self.last_tune_result,
             )
             record = {
                 "cycle": cycle,
                 "timestamp": sample.get("timestamp", time.time()),
-                "sp": sp,
                 "y": pv,
-                "u": ctrl["u"],
-                "output_high_limit": ctrl["output_high_limit"],
-                "saturated_high": ctrl["saturated_high"],
+                "sp_acid": sp_a,
+                "sp_base": sp_b,
+                "ua": ctrl["ua"],
+                "ub": ctrl["ub"],
+                "zone": ctrl["zone"],
                 "ack": ack,
             }
             logs.append(record)
@@ -474,7 +482,6 @@ def load_interface_from_spec(
     dt: float | None = None,
     lookback_hours: float = 8.0,
 ) -> PlantDataInterface:
-    """Dynamically load a PlantDataInterface from `"simulated"` or `"module:ClassName"`."""
     if not spec or spec.strip().lower() == "simulated":
         return SimulatedPlantInterface(
             dt=0.5 if dt is None else float(dt),
