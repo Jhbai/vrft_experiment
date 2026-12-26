@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>VRFT PID 控制器調教與管路延遲模擬平台</title>
+  <title>雙邊酸鹼 pH Gap Control — VRFT 調教與管路延遲模擬平台</title>
   <style>
     :root {
       --bg: #0b1120;
@@ -12,48 +12,37 @@
       --border: #243354;
       --text: #e2e8f0;
       --muted: #94a3b8;
+      --acid: #fb7185;
+      --acid-soft: rgba(251, 113, 133, 0.16);
+      --base: #60a5fa;
+      --base-soft: rgba(96, 165, 250, 0.16);
+      --db: #34d399;
+      --db-soft: rgba(52, 211, 153, 0.13);
       --cyan: #38bdf8;
       --amber: #fbbf24;
-      --emerald: #34d399;
       --violet: #a78bfa;
-      --rose: #fb7185;
       --orange: #fb923c;
       --accent: #3b82f6;
-      --accent-hover: #2563eb;
     }
-
     * { box-sizing: border-box; }
     body {
       margin: 0;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", sans-serif;
       background: var(--bg);
       color: var(--text);
-      font-size: 13px;
-      line-height: 1.45;
+      font-size: 12.5px;
+      line-height: 1.42;
     }
-
     header {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 12px 20px;
+      padding: 11px 18px;
       background: linear-gradient(90deg, #0f172a, #16223b);
       border-bottom: 1px solid var(--border);
     }
-    header h1 {
-      margin: 0;
-      font-size: 17px;
-      font-weight: 650;
-      letter-spacing: 0.2px;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-    header .subtitle {
-      color: var(--muted);
-      font-size: 12px;
-      margin-top: 2px;
-    }
+    header h1 { margin: 0; font-size: 16.5px; font-weight: 650; }
+    header .subtitle { color: var(--muted); font-size: 11.5px; margin-top: 2px; }
     .status-pill {
       display: inline-flex;
       align-items: center;
@@ -66,400 +55,193 @@
       color: var(--cyan);
       white-space: nowrap;
     }
-    .status-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--emerald);
-      box-shadow: 0 0 8px var(--emerald);
-    }
-    .status-dot.offline { background: var(--rose); box-shadow: 0 0 8px var(--rose); }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--db); box-shadow: 0 0 8px var(--db); }
+    .status-dot.offline { background: var(--acid); box-shadow: 0 0 8px var(--acid); }
 
     #file-banner {
       display: none;
-      margin: 12px 20px 0;
-      padding: 12px 16px;
-      background: rgba(251, 113, 133, 0.14);
-      border: 1px solid var(--rose);
-      border-radius: 10px;
+      margin: 12px 18px 0;
+      padding: 11px 15px;
+      background: var(--acid-soft);
+      border: 1px solid var(--acid);
+      border-radius: 9px;
       color: #fecdd3;
-      font-size: 13px;
     }
-    #file-banner code {
-      background: rgba(0,0,0,0.35);
-      padding: 2px 6px;
-      border-radius: 4px;
-      color: var(--amber);
-    }
+    #file-banner code { background: rgba(0,0,0,0.35); padding: 2px 5px; border-radius: 4px; color: var(--amber); }
 
     .layout {
       display: grid;
-      grid-template-columns: 335px 1fr;
-      gap: 14px;
-      padding: 14px 18px 22px;
-      max-width: 1680px;
+      grid-template-columns: 390px 1fr;
+      gap: 13px;
+      padding: 13px 16px 22px;
+      max-width: 1760px;
       margin: 0 auto;
     }
-    @media (max-width: 1080px) {
-      .layout { grid-template-columns: 1fr; }
-    }
+    @media (max-width: 1180px) { .layout { grid-template-columns: 1fr; } }
 
-    .sidebar {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
+    .sidebar { display: flex; flex-direction: column; gap: 11px; }
     .card {
       background: var(--panel);
       border: 1px solid var(--border);
-      border-radius: 11px;
-      padding: 12px 13px;
+      border-radius: 10px;
+      padding: 11px 12px;
     }
     .card-title {
-      font-size: 12.5px;
+      font-size: 12px;
       font-weight: 650;
-      text-transform: uppercase;
-      letter-spacing: 0.4px;
+      letter-spacing: 0.3px;
       color: #cbd5e1;
-      margin: 0 0 9px;
+      margin: 0 0 8px;
       display: flex;
       justify-content: space-between;
       align-items: center;
     }
-    .step-badge {
-      background: rgba(59, 130, 246, 0.18);
+    .badge {
+      background: rgba(59, 130, 246, 0.16);
       color: var(--cyan);
-      border: 1px solid rgba(56, 189, 248, 0.3);
+      border: 1px solid rgba(56, 189, 248, 0.32);
       padding: 1px 7px;
       border-radius: 999px;
-      font-size: 10.5px;
+      font-size: 10px;
       font-weight: 600;
     }
-
-    .row {
-      display: flex;
-      gap: 7px;
-      align-items: center;
-      margin-bottom: 8px;
-    }
+    .row { display: flex; gap: 6px; align-items: center; margin-bottom: 7px; }
     .row:last-child { margin-bottom: 0; }
-    .row-between {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 4px;
-      font-size: 12px;
-      color: var(--muted);
-    }
+    .row-between { display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px; font-size: 11.5px; color: var(--muted); }
+    .grow { flex: 1; }
 
     button {
       cursor: pointer;
       border: 1px solid var(--border);
       background: var(--panel-2);
       color: var(--text);
-      border-radius: 7px;
-      padding: 7px 10px;
-      font-size: 12px;
+      border-radius: 6px;
+      padding: 6px 9px;
+      font-size: 11.8px;
       font-weight: 600;
       transition: all 0.14s ease;
     }
-    button:hover:not(:disabled) {
-      border-color: #4b6496;
-      background: #1d2d4e;
-    }
+    button:hover:not(:disabled) { border-color: #4b6496; background: #1d2d4e; }
     button:disabled { opacity: 0.45; cursor: not-allowed; }
-    .btn-primary {
-      background: var(--accent);
-      border-color: #60a5fa;
-      color: #fff;
-    }
-    .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
-    .btn-emerald {
-      background: rgba(52, 211, 153, 0.18);
-      border-color: rgba(52, 211, 153, 0.55);
-      color: #a7f3d0;
-    }
-    .btn-emerald:hover:not(:disabled) { background: rgba(52, 211, 153, 0.30); }
-    .btn-rose {
-      background: rgba(251, 113, 133, 0.16);
-      border-color: rgba(251, 113, 133, 0.5);
-      color: #fecdd3;
-    }
-    .btn-rose:hover:not(:disabled) { background: rgba(251, 113, 133, 0.28); }
-    .btn-amber {
-      background: rgba(251, 191, 36, 0.15);
-      border-color: rgba(251, 191, 36, 0.5);
-      color: #fde68a;
-    }
-    .btn-amber:hover:not(:disabled) { background: rgba(251, 191, 36, 0.27); }
-    .btn-active {
-      background: rgba(56, 189, 248, 0.24);
-      border-color: var(--cyan);
-      color: #fff;
-    }
-    .grow { flex: 1; }
+    .btn-primary { background: var(--accent); border-color: #60a5fa; color: #fff; }
+    .btn-emerald { background: rgba(52, 211, 153, 0.18); border-color: rgba(52, 211, 153, 0.55); color: #a7f3d0; }
+    .btn-acid { background: var(--acid-soft); border-color: rgba(251, 113, 133, 0.55); color: #fecdd3; }
+    .btn-base { background: var(--base-soft); border-color: rgba(96, 165, 250, 0.55); color: #bfdbfe; }
+    .btn-amber { background: rgba(251, 191, 36, 0.16); border-color: rgba(251, 191, 36, 0.5); color: #fde68a; }
+    .btn-active { background: rgba(56, 189, 248, 0.24); border-color: var(--cyan); color: #fff; }
 
-    input[type="number"], input[type="text"], select {
+    input[type="number"] {
       background: #0d1526;
       border: 1px solid var(--border);
       color: var(--text);
-      border-radius: 6px;
-      padding: 6px 8px;
-      font-size: 12px;
+      border-radius: 5px;
+      padding: 4px 5px;
+      font-size: 11px;
       width: 100%;
     }
-    input[type="range"] {
-      width: 100%;
-      accent-color: var(--cyan);
-      cursor: pointer;
-    }
-    label.check {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      cursor: pointer;
-      color: var(--text);
-      font-size: 12px;
-    }
+    input[type="range"] { width: 100%; accent-color: var(--cyan); cursor: pointer; }
+    label.check { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; font-size: 11.5px; }
 
-    table.param-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 12px;
-      margin-top: 4px;
-    }
-    table.param-table th, table.param-table td {
-      padding: 4px 6px;
-      border-bottom: 1px solid rgba(36, 51, 84, 0.65);
-      text-align: right;
-    }
-    table.param-table th:first-child, table.param-table td:first-child { text-align: left; }
-    table.param-table th { color: var(--muted); font-weight: 600; font-size: 11px; }
-    .val-tuned { color: var(--emerald); font-weight: 700; }
-    .val-limit { color: var(--rose); font-weight: 700; }
-    .val-init { color: #cbd5e1; }
-    .diag-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 6px;
-      margin-top: 8px;
-    }
-    .diag-box {
+    .dual-box-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .side-panel {
+      border-radius: 8px;
+      padding: 8px;
+      border: 1px solid var(--border);
       background: #0d1526;
-      border: 1px solid rgba(36, 51, 84, 0.8);
-      border-radius: 7px;
-      padding: 6px 8px;
     }
-    .diag-box .k { font-size: 10.5px; color: var(--muted); }
-    .diag-box .v { font-size: 13px; font-weight: 700; color: var(--cyan); }
+    .side-panel.acid { border-color: rgba(251, 113, 133, 0.45); }
+    .side-panel.base { border-color: rgba(96, 165, 250, 0.45); }
+    .side-hdr {
+      font-size: 11.5px;
+      font-weight: 700;
+      margin-bottom: 5px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .side-hdr.acid { color: var(--acid); }
+    .side-hdr.base { color: var(--base); }
+
+    .bgrid { display: grid; grid-template-columns: 38px 1fr 1fr; gap: 3px 4px; align-items: center; font-size: 10.5px; color: var(--muted); }
+    .bgrid .hdr { text-align: center; font-size: 9.8px; color: #64748b; }
+
+    table.ptable { width: 100%; border-collapse: collapse; font-size: 11px; margin-top: 6px; }
+    table.ptable th, table.ptable td { padding: 3px 4px; border-bottom: 1px solid rgba(36, 51, 84, 0.6); text-align: right; font-variant-numeric: tabular-nums; }
+    table.ptable th:first-child, table.ptable td:first-child { text-align: left; }
+    table.ptable th { color: var(--muted); font-size: 10px; }
 
     .reveal-box {
       display: none;
-      margin-top: 8px;
-      padding: 8px;
-      border-radius: 7px;
+      margin-top: 7px;
+      padding: 7px 8px;
+      border-radius: 6px;
       background: rgba(167, 139, 250, 0.12);
       border: 1px dashed rgba(167, 139, 250, 0.5);
-      font-size: 11.5px;
+      font-size: 11px;
       color: #ddd6fe;
     }
+    .mini-diag { margin-top: 5px; font-size: 10.5px; color: var(--muted); line-height: 1.4; }
+    .mini-diag strong { color: var(--text); }
 
-    .notes-box {
-      margin-top: 7px;
-      font-size: 11px;
-      color: var(--muted);
-      background: rgba(15, 23, 42, 0.7);
-      border-radius: 6px;
-      padding: 6px 8px;
-    }
+    .mode-group { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; margin-bottom: 8px; }
+    .mode-group button { padding: 5px 3px; font-size: 11px; }
 
-    /* Main Workspace */
-    .main {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      min-width: 0;
-    }
-    .tabs {
-      display: flex;
-      gap: 8px;
-      border-bottom: 1px solid var(--border);
-      padding-bottom: 8px;
-    }
-    .tab-btn {
-      padding: 8px 14px;
-      border-radius: 8px;
-      background: var(--panel);
-      border: 1px solid var(--border);
-      color: var(--muted);
-      font-size: 12.5px;
-    }
-    .tab-btn.active {
-      background: rgba(56, 189, 248, 0.16);
-      border-color: var(--cyan);
-      color: #fff;
-    }
-    .tab-panel { display: none; flex-direction: column; gap: 12px; }
+    /* Main */
+    .main { display: flex; flex-direction: column; gap: 11px; min-width: 0; }
+    .tabs { display: flex; gap: 7px; border-bottom: 1px solid var(--border); padding-bottom: 7px; }
+    .tab-btn { padding: 7px 13px; border-radius: 7px; background: var(--panel); border: 1px solid var(--border); color: var(--muted); font-size: 12px; }
+    .tab-btn.active { background: rgba(56, 189, 248, 0.16); border-color: var(--cyan); color: #fff; }
+    .tab-panel { display: none; flex-direction: column; gap: 11px; }
     .tab-panel.active { display: flex; }
 
-    .kpi-strip {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-      gap: 8px;
-    }
-    .kpi {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 9px 11px;
-    }
-    .kpi .lbl { font-size: 11px; color: var(--muted); }
-    .kpi .num { font-size: 19px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
-    .kpi.sat-active {
-      border-color: var(--rose);
-      background: rgba(251, 113, 133, 0.14);
-    }
+    .kpi-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 7px; }
+    .kpi { background: var(--panel); border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px; }
+    .kpi .lbl { font-size: 10.5px; color: var(--muted); }
+    .kpi .num { font-size: 17px; font-weight: 700; margin-top: 1px; font-variant-numeric: tabular-nums; }
+    .kpi.zone-acid { border-color: var(--acid); background: var(--acid-soft); }
+    .kpi.zone-base { border-color: var(--base); background: var(--base-soft); }
+    .kpi.zone-db { border-color: var(--db); background: var(--db-soft); }
 
-    .pipe-card {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px 13px;
-    }
-    .pipe-header {
-      display: flex;
-      justify-content: space-between;
-      font-size: 11.5px;
-      color: var(--muted);
-      margin-bottom: 7px;
-    }
-    .pipe-cells {
-      display: flex;
-      gap: 6px;
-      align-items: stretch;
-      overflow-x: auto;
-      padding-bottom: 2px;
-    }
-    .pipe-cell {
-      flex: 1;
-      min-width: 52px;
-      border-radius: 7px;
-      padding: 6px 4px;
-      text-align: center;
-      border: 1px solid var(--border);
-      background: #0d1526;
-      font-variant-numeric: tabular-nums;
-      position: relative;
-      transition: background 0.15s ease;
-    }
-    .pipe-cell .idx { font-size: 9.5px; color: var(--muted); }
-    .pipe-cell .val { font-size: 12.5px; font-weight: 700; margin-top: 1px; }
-    .pipe-arrow {
-      display: flex;
-      align-items: center;
-      color: var(--muted);
-      font-size: 14px;
-      padding: 0 2px;
-    }
+    .pipe-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+    @media (max-width: 900px) { .pipe-grid { grid-template-columns: 1fr; } }
+    .pipe-card { background: var(--panel); border: 1px solid var(--border); border-radius: 9px; padding: 8px 11px; }
+    .pipe-header { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-bottom: 5px; }
+    .pipe-cells { display: flex; gap: 4px; overflow-x: auto; align-items: stretch; }
+    .pipe-cell { flex: 1; min-width: 44px; border-radius: 6px; padding: 4px 3px; text-align: center; border: 1px solid var(--border); background: #0d1526; font-variant-numeric: tabular-nums; }
+    .pipe-cell .idx { font-size: 9px; color: var(--muted); }
+    .pipe-cell .val { font-size: 11px; font-weight: 700; }
+    .pipe-arrow { display: flex; align-items: center; color: var(--muted); font-size: 11px; }
 
-    .chart-card {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 11px;
-      padding: 10px 13px 12px;
-    }
-    .chart-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 6px;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-    .chart-title { font-size: 12.5px; font-weight: 650; color: #e2e8f0; }
-    .legend { display: flex; gap: 12px; font-size: 11.5px; color: var(--muted); flex-wrap: wrap; }
-    .legend-item { display: inline-flex; align-items: center; gap: 5px; }
-    .swatch {
-      width: 12px;
-      height: 3px;
-      border-radius: 2px;
-      display: inline-block;
-    }
-    .swatch.dashed {
-      height: 0;
-      border-top: 2px dashed;
-    }
-    .canvas-wrap {
-      position: relative;
-      width: 100%;
-      height: 210px;
-    }
-    .canvas-wrap.compact { height: 150px; }
-    canvas {
-      display: block;
-      width: 100%;
-      height: 100%;
-    }
+    .chart-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    @media (max-width: 900px) { .chart-grid-2 { grid-template-columns: 1fr; } }
+    .chart-card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px 11px; }
+    .chart-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; flex-wrap: wrap; gap: 6px; }
+    .chart-title { font-size: 12px; font-weight: 650; }
+    .legend { display: flex; gap: 10px; font-size: 11px; color: var(--muted); flex-wrap: wrap; }
+    .legend-item { display: inline-flex; align-items: center; gap: 4px; }
+    .swatch { width: 11px; height: 3px; border-radius: 2px; display: inline-block; }
+    .swatch.dashed { height: 0; border-top: 2px dashed; }
+    .canvas-wrap { position: relative; width: 100%; height: 215px; }
+    .canvas-wrap.med { height: 175px; }
+    .canvas-wrap.compact { height: 135px; }
+    canvas { display: block; width: 100%; height: 100%; }
 
-    .comp-table-wrap {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 11px;
-      padding: 12px 14px;
-      overflow-x: auto;
-    }
-    table.comp-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 12.5px;
-    }
-    table.comp-table th, table.comp-table td {
-      padding: 8px 10px;
-      border-bottom: 1px solid var(--border);
-      text-align: right;
-    }
+    .comp-table-wrap { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px 13px; overflow-x: auto; }
+    table.comp-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    table.comp-table th, table.comp-table td { padding: 7px 9px; border-bottom: 1px solid var(--border); text-align: right; }
     table.comp-table th:first-child, table.comp-table td:first-child { text-align: left; }
-    table.comp-table th { color: var(--muted); font-weight: 600; }
-    .badge-good {
-      background: rgba(52, 211, 153, 0.18);
-      color: var(--emerald);
-      border: 1px solid rgba(52, 211, 153, 0.45);
-      padding: 2px 7px;
-      border-radius: 999px;
-      font-size: 11px;
-      font-weight: 700;
-    }
-    .badge-warn {
-      background: rgba(251, 191, 36, 0.16);
-      color: var(--amber);
-      border: 1px solid rgba(251, 191, 36, 0.4);
-      padding: 2px 7px;
-      border-radius: 999px;
-      font-size: 11px;
-      font-weight: 700;
-    }
-    .empty-msg {
-      padding: 36px 20px;
-      text-align: center;
-      color: var(--muted);
-      background: var(--panel);
-      border: 1px dashed var(--border);
-      border-radius: 11px;
-    }
-    .mode-group {
-      display: grid;
-      grid-template-columns: 1fr 1fr 1fr;
-      gap: 5px;
-      margin-bottom: 9px;
-    }
-    .mode-group button { padding: 6px 4px; font-size: 11.2px; }
+    table.comp-table th { color: var(--muted); }
+    .badge-good { background: rgba(52, 211, 153, 0.18); color: var(--db); border: 1px solid rgba(52, 211, 153, 0.45); padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700; }
+    .badge-warn { background: rgba(251, 191, 36, 0.16); color: var(--amber); border: 1px solid rgba(251, 191, 36, 0.4); padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700; }
+    .empty-msg { padding: 34px 18px; text-align: center; color: var(--muted); background: var(--panel); border: 1px dashed var(--border); border-radius: 10px; }
+    .pe-strip { padding: 8px 12px; background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 9px; font-size: 11.5px; line-height: 1.5; }
   </style>
 </head>
 <body>
   <header>
     <div>
-      <h1>VRFT PID 調教與管路延遲模擬平台</h1>
-      <div class="subtitle">Unknown FOPDT Plant (Gym Env) · Closed-Loop IV-VRFT Optimization · PID + Output High Limit · Pipe Delay</div>
+      <h1>雙邊酸鹼 pH Gap Control — VRFT 調教與管路延遲模擬平台</h1>
+      <div class="subtitle">Acid (ua ↓pH, 高 SP) · Deadband [SP_b, SP_a] · Base (ub ↑pH, 低 SP) · Dual Pipe Delays · 8-Row Box-Constrained IV-VRFT</div>
     </div>
     <div class="status-pill">
       <span id="conn-dot" class="status-dot"></span>
@@ -468,21 +250,21 @@
   </header>
 
   <div id="file-banner">
-    ⚠️ 偵測到你以 <code>file://</code> 直接開啟 HTML。請先在終端機執行 <code>python server.py</code>，再開啟 <code>http://127.0.0.1:8000</code> 以連接 Python 後端模型與 VRFT 運算。
+    ⚠️ 偵測到以 <code>file://</code> 開啟。請先執行 <code>python server.py</code>，再開啟 <code>http://127.0.0.1:8000</code>。
   </div>
 
   <div class="layout">
-    <!-- Left Control Sidebar -->
+    <!-- Left Sidebar -->
     <aside class="sidebar">
-      <!-- Step 1: Plant -->
+      <!-- Step 1: Dual Plant -->
       <section class="card">
         <div class="card-title">
-          <span>1. 未知反應模型 (FOPDT)</span>
-          <span class="step-badge">plant_env.py</span>
+          <span>1. 雙邊未知 pH 反應模型</span>
+          <span class="badge">plant_env.py</span>
         </div>
         <div class="row">
-          <input id="seed-input" type="number" placeholder="Seed (留空=隨機)" style="max-width: 130px;" />
-          <button id="btn-new-plant" class="btn-primary grow">產生未知模型</button>
+          <input id="seed-input" type="number" placeholder="Seed (空=隨機)" style="max-width: 120px;" />
+          <button id="btn-new-plant" class="btn-primary grow">產生雙邊模型</button>
         </div>
         <div class="row">
           <button id="btn-collect" class="grow">重新擷取閉迴路資料</button>
@@ -491,248 +273,332 @@
         <div id="reveal-box" class="reveal-box"></div>
       </section>
 
-      <!-- Step 2: VRFT -->
+      <!-- Step 2: Dual VRFT -->
       <section class="card">
         <div class="card-title">
-          <span>2. VRFT 參數最佳化</span>
-          <span class="step-badge">vrft_tuner.py</span>
+          <span>2. 雙邊 VRFT 參數最佳化</span>
+          <span class="badge">vrft_tuner.py</span>
         </div>
+
         <div class="row-between">
-          <label class="check"><input id="chk-auto-taum" type="checkbox" checked /> 自動選擇目標 τm</label>
-          <span id="taum-val" style="color:var(--cyan);font-weight:700;">Auto</span>
+          <label class="check"><input id="chk-pe-window" type="checkbox" checked /> 自動尋找充分激勵區段 (PE)</label>
+          <label class="check"><input id="chk-auto-taum" type="checkbox" checked /> Auto τm</label>
         </div>
-        <input id="slider-taum" type="range" min="1.5" max="20" step="0.5" value="6.0" disabled />
-        <div class="row" style="margin-top: 6px;">
-          <label class="check"><input id="chk-allow-d" type="checkbox" checked /> 啟用微分項 (PID)</label>
+        <div class="row-between" style="margin-top:3px;">
+          <label class="check"><input id="chk-auto-mu" type="checkbox" checked /> Auto PD μ (依 τ/θ 安全推導)</label>
+          <div id="manual-mu-wrap" style="display:none;align-items:center;gap:4px;">
+            <span style="font-size:10.5px;color:var(--muted);">μ</span>
+            <input id="input-mu" type="number" min="0.35" max="0.90" step="0.02" value="0.72" style="width:58px;" />
+          </div>
         </div>
-        <div class="row" style="margin-top: 8px;">
-          <button id="btn-tune" class="btn-emerald grow">執行 VRFT 最佳化</button>
+        <div id="manual-taum-row" class="row" style="display:none;">
+          <span style="font-size:11px;color:var(--muted);min-width:45px;">τm (s)</span>
+          <input id="slider-taum" type="range" min="1.5" max="20" step="0.5" value="6.0" />
+          <span id="taum-val" style="color:var(--cyan);font-weight:700;min-width:34px;text-align:right;">6.0</span>
         </div>
 
-        <table class="param-table">
-          <thead>
-            <tr><th>參數</th><th>Initial PID</th><th>VRFT PID</th></tr>
-          </thead>
-          <tbody>
-            <tr><td>Kp</td><td id="p-init-kp" class="val-init">-</td><td id="p-vrft-kp" class="val-tuned">-</td></tr>
-            <tr><td>Ki</td><td id="p-init-ki" class="val-init">-</td><td id="p-vrft-ki" class="val-tuned">-</td></tr>
-            <tr><td>Kd</td><td id="p-init-kd" class="val-init">-</td><td id="p-vrft-kd" class="val-tuned">-</td></tr>
-            <tr><td>Output High Limit (%)</td><td id="p-init-hi" class="val-init">100.0</td><td id="p-vrft-hi" class="val-limit">-</td></tr>
-          </tbody>
-        </table>
+        <div class="dual-box-grid" style="margin-top:6px;">
+          <!-- Acid Side -->
+          <div class="side-panel acid">
+            <div class="side-hdr acid">
+              <span>酸端 Acid (ua ↓pH)</span>
+            </div>
+            <div class="row" style="margin-bottom:5px;">
+              <label class="check"><input id="chk-ia" type="checkbox" /> 積分 (I)</label>
+              <span id="badge-mode-a" style="font-size:10px;color:#fecdd3;margin-left:auto;">PD (D開)</span>
+            </div>
+            <div class="bgrid">
+              <div></div><div class="hdr">Low</div><div class="hdr">High</div>
+              <div>aKp</div><input id="b-akp-lo" type="number" step="0.5" value="0" /><input id="b-akp-hi" type="number" step="1" value="30" />
+              <div>aKi</div><input id="b-aki-lo" type="number" step="0.05" value="0" /><input id="b-aki-hi" type="number" step="0.1" value="3" />
+              <div>aKd</div><input id="b-akd-lo" type="number" step="0.2" value="0" /><input id="b-akd-hi" type="number" step="0.5" value="10" />
+              <div>aHL</div><input id="b-ahl-lo" type="number" step="1" value="40" /><input id="b-ahl-hi" type="number" step="1" value="100" />
+            </div>
+            <table class="ptable">
+              <thead><tr><th>參數</th><th>Init</th><th>VRFT</th></tr></thead>
+              <tbody>
+                <tr><td>Kp</td><td id="ai-kp">-</td><td id="av-kp" style="color:var(--acid);font-weight:700;">-</td></tr>
+                <tr><td>Ki</td><td id="ai-ki">-</td><td id="av-ki" style="color:var(--acid);font-weight:700;">-</td></tr>
+                <tr><td>Kd</td><td id="ai-kd">-</td><td id="av-kd" style="color:var(--acid);font-weight:700;">-</td></tr>
+                <tr><td>HL%</td><td id="ai-hl">100</td><td id="av-hl" style="color:var(--amber);font-weight:700;">-</td></tr>
+              </tbody>
+            </table>
+            <div id="diag-a" class="mini-diag">Delay: - · Gain: -<br>R²: - · PE: -</div>
+          </div>
 
-        <div class="diag-grid">
-          <div class="diag-box"><div class="k">估測延遲 (θd)</div><div id="d-delay" class="v">-</div></div>
-          <div class="diag-box"><div class="k">估測增益 (K̂)</div><div id="d-gain" class="v">-</div></div>
-          <div class="diag-box"><div class="k">VRFT 擬合 R²</div><div id="d-r2" class="v">-</div></div>
-          <div class="diag-box"><div class="k">目標 τm</div><div id="d-taum" class="v">-</div></div>
+          <!-- Base Side -->
+          <div class="side-panel base">
+            <div class="side-hdr base">
+              <span>鹼端 Base (ub ↑pH)</span>
+            </div>
+            <div class="row" style="margin-bottom:5px;">
+              <label class="check"><input id="chk-ib" type="checkbox" /> 積分 (I)</label>
+              <span id="badge-mode-b" style="font-size:10px;color:#bfdbfe;margin-left:auto;">PD (D開)</span>
+            </div>
+            <div class="bgrid">
+              <div></div><div class="hdr">Low</div><div class="hdr">High</div>
+              <div>bKp</div><input id="b-bkp-lo" type="number" step="0.5" value="0" /><input id="b-bkp-hi" type="number" step="1" value="30" />
+              <div>bKi</div><input id="b-bki-lo" type="number" step="0.05" value="0" /><input id="b-bki-hi" type="number" step="0.1" value="3" />
+              <div>bKd</div><input id="b-bkd-lo" type="number" step="0.2" value="0" /><input id="b-bkd-hi" type="number" step="0.5" value="10" />
+              <div>bHL</div><input id="b-bhl-lo" type="number" step="1" value="40" /><input id="b-bhl-hi" type="number" step="1" value="100" />
+            </div>
+            <table class="ptable">
+              <thead><tr><th>參數</th><th>Init</th><th>VRFT</th></tr></thead>
+              <tbody>
+                <tr><td>Kp</td><td id="bi-kp">-</td><td id="bv-kp" style="color:var(--base);font-weight:700;">-</td></tr>
+                <tr><td>Ki</td><td id="bi-ki">-</td><td id="bv-ki" style="color:var(--base);font-weight:700;">-</td></tr>
+                <tr><td>Kd</td><td id="bi-kd">-</td><td id="bv-kd" style="color:var(--base);font-weight:700;">-</td></tr>
+                <tr><td>HL%</td><td id="bi-hl">100</td><td id="bv-hl" style="color:var(--amber);font-weight:700;">-</td></tr>
+              </tbody>
+            </table>
+            <div id="diag-b" class="mini-diag">Delay: - · Gain: -<br>R²: - · PE: -</div>
+          </div>
         </div>
-        <div id="vrft-notes" class="notes-box" style="display:none;"></div>
+
+        <div class="row" style="margin-top:8px;">
+          <button id="btn-tune" class="btn-emerald grow">執行雙邊 VRFT 最佳化</button>
+        </div>
       </section>
 
-      <!-- Step 3: Live Sim Controls -->
+      <!-- Step 3: Live Gap Control -->
       <section class="card">
         <div class="card-title">
-          <span>3. 即時 Gym 模擬控制</span>
-          <span class="step-badge">pid_controller.py</span>
+          <span>3. 即時 Gap Control 模擬</span>
+          <span class="badge">pid_controller.py</span>
         </div>
 
-        <div class="row-between"><span>控制模式</span><span id="mode-label" style="color:var(--cyan);">Initial PID</span></div>
         <div class="mode-group">
           <button id="mode-open" data-mode="open_loop">開迴路手動</button>
-          <button id="mode-init" data-mode="initial_pid" class="btn-active">調整前 PID</button>
-          <button id="mode-vrft" data-mode="vrft_pid" disabled>VRFT PID</button>
+          <button id="mode-init" data-mode="initial_pid" class="btn-active">調整前 Gap PID</button>
+          <button id="mode-vrft" data-mode="vrft_pid" disabled>VRFT Gap PID</button>
         </div>
 
         <div class="row">
           <button id="btn-play" class="btn-primary grow">▶ 開始模擬</button>
-          <button id="btn-step">單步 step</button>
+          <button id="btn-step">單步</button>
           <button id="btn-reset">重置</button>
         </div>
-
-        <div class="row-between" style="margin-top:6px;">
+        <div class="row-between" style="margin-top:4px;">
           <span>模擬速度</span>
           <div style="display:flex;gap:4px;">
-            <button class="spd-btn btn-active" data-spd="1" style="padding:3px 8px;">1x</button>
-            <button class="spd-btn" data-spd="2" style="padding:3px 8px;">2x</button>
-            <button class="spd-btn" data-spd="5" style="padding:3px 8px;">5x</button>
+            <button class="spd-btn btn-active" data-spd="1" style="padding:2px 7px;">1x</button>
+            <button class="spd-btn" data-spd="2" style="padding:2px 7px;">2x</button>
+            <button class="spd-btn" data-spd="5" style="padding:2px 7px;">5x</button>
           </div>
         </div>
 
-        <div class="row-between" style="margin-top:8px;">
-          <span>設定值 Setpoint (r)</span>
-          <span id="sp-val" style="color:var(--amber);font-weight:700;">50.0</span>
-        </div>
-        <input id="slider-sp" type="range" min="10" max="85" step="1" value="50" />
-        <div class="row" style="margin-top:4px;">
-          <button class="sp-preset grow" data-sp="30" style="padding:4px;">SP 30</button>
-          <button class="sp-preset grow" data-sp="50" style="padding:4px;">SP 50</button>
-          <button class="sp-preset grow" data-sp="70" style="padding:4px;">SP 70</button>
-        </div>
-
-        <div id="manual-u-wrap" style="margin-top:9px;opacity:0.5;">
+        <!-- Dual Setpoints (Gap / Deadband) -->
+        <div style="margin-top:8px;padding-top:7px;border-top:1px solid var(--border);">
           <div class="row-between">
-            <span>手動閥門開度 u (%)</span>
-            <span id="manual-u-val" style="color:var(--emerald);font-weight:700;">35.0%</span>
+            <span style="color:var(--acid);font-weight:600;">酸 SP 高限 (Acid SP)</span>
+            <span id="spa-val" style="color:var(--acid);font-weight:700;">7.50</span>
           </div>
-          <input id="slider-manual-u" type="range" min="0" max="100" step="1" value="35" />
+          <input id="slider-spa" type="range" min="5.5" max="10.0" step="0.1" value="7.5" style="accent-color:var(--acid);" />
+
+          <div class="row-between" style="margin-top:4px;">
+            <span style="color:var(--base);font-weight:600;">鹼 SP 低限 (Base SP)</span>
+            <span id="spb-val" style="color:var(--base);font-weight:700;">6.50</span>
+          </div>
+          <input id="slider-spb" type="range" min="4.0" max="8.5" step="0.1" value="6.5" style="accent-color:var(--base);" />
+
+          <div class="row-between" style="margin-top:4px;">
+            <span>Deadband 寬度: <strong id="db-width" style="color:var(--db);">1.00 pH</strong></span>
+            <div style="display:flex;gap:4px;">
+              <button class="gap-preset" data-b="6.7" data-a="7.3" style="padding:2px 6px;font-size:10px;">6.7–7.3</button>
+              <button class="gap-preset" data-b="6.5" data-a="7.5" style="padding:2px 6px;font-size:10px;">6.5–7.5</button>
+              <button class="gap-preset" data-b="6.0" data-a="8.0" style="padding:2px 6px;font-size:10px;">6.0–8.0</button>
+            </div>
+          </div>
         </div>
 
-        <div style="margin-top:10px;padding-top:9px;border-top:1px solid var(--border);">
+        <!-- Dual Manual Valves (Open-Loop) -->
+        <div id="manual-wrap" class="dual-box-grid" style="margin-top:7px;opacity:0.5;">
+          <div>
+            <div class="row-between"><span style="color:var(--acid);">手動酸 ua</span><span id="mua-val">0%</span></div>
+            <input id="slider-mua" type="range" min="0" max="100" step="1" value="0" style="accent-color:var(--acid);" />
+          </div>
+          <div>
+            <div class="row-between"><span style="color:var(--base);">手動鹼 ub</span><span id="mub-val">0%</span></div>
+            <input id="slider-mub" type="range" min="0" max="100" step="1" value="0" style="accent-color:var(--base);" />
+          </div>
+        </div>
+
+        <!-- Disturbances -->
+        <div style="margin-top:8px;padding-top:7px;border-top:1px solid var(--border);">
           <div class="row-between">
-            <label class="check"><input id="chk-auto-dist" type="checkbox" checked /> 隨機擾動 (AR1 + 衝擊)</label>
+            <label class="check"><input id="chk-auto-dist" type="checkbox" checked /> 隨機進水 pH 擾動</label>
             <span id="dist-scale-val" style="color:var(--orange);font-weight:700;">1.0x</span>
           </div>
           <input id="slider-dist-scale" type="range" min="0" max="2.5" step="0.1" value="1.0" />
-          <div class="row" style="margin-top:6px;">
-            <button id="btn-dist-pos" class="btn-amber grow">+正向擾動 (+10)</button>
-            <button id="btn-dist-neg" class="btn-rose grow">-負向擾動 (-10)</button>
+          <div class="row" style="margin-top:5px;">
+            <button id="btn-dist-alk" class="btn-acid grow">+鹼性擾動 (+2.5 pH)</button>
+            <button id="btn-dist-acd" class="btn-base grow">-酸性擾動 (-2.5 pH)</button>
           </div>
         </div>
       </section>
     </aside>
 
-    <!-- Main Visualization Area -->
+    <!-- Main Workspace -->
     <main class="main">
       <div class="tabs">
-        <button class="tab-btn active" data-tab="live">Live Gym 模擬（實時反應與干擾）</button>
+        <button class="tab-btn active" data-tab="live">Live Gap Control 模擬</button>
         <button class="tab-btn" data-tab="compare">VRFT 調整前後對比（Before vs After）</button>
-        <button class="tab-btn" data-tab="training">閉迴路訓練資料（Training Data）</button>
+        <button class="tab-btn" data-tab="training">閉迴路訓練資料（雙邊 PE 區段）</button>
       </div>
 
-      <!-- TAB 1: Live Simulation -->
+      <!-- TAB 1: LIVE -->
       <div id="tab-live" class="tab-panel active">
         <div class="kpi-strip">
           <div class="kpi"><div class="lbl">時間 t (s)</div><div id="kpi-t" class="num">0.0</div></div>
-          <div class="kpi"><div class="lbl">系統輸出 PV y(t)</div><div id="kpi-y" class="num" style="color:var(--cyan);">0.00</div></div>
-          <div class="kpi"><div class="lbl">設定值 SP r(t)</div><div id="kpi-sp" class="num" style="color:var(--amber);">50.00</div></div>
-          <div class="kpi"><div class="lbl">閥門開度 u(t)</div><div id="kpi-u" class="num" style="color:var(--emerald);">0.0%</div></div>
-          <div class="kpi"><div class="lbl">延遲後開度 u(t−θd)</div><div id="kpi-udel" class="num" style="color:var(--violet);">0.0%</div></div>
-          <div id="kpi-sat-card" class="kpi"><div class="lbl">Output High Limit</div><div id="kpi-hi" class="num" style="color:var(--rose);">100.0%</div></div>
-          <div class="kpi"><div class="lbl">即時擾動 d(t)</div><div id="kpi-dist" class="num" style="color:var(--orange);">0.00</div></div>
-          <div class="kpi"><div class="lbl">即時 RMSE</div><div id="kpi-rmse" class="num">0.00</div></div>
+          <div class="kpi"><div class="lbl">當前 pH y(t)</div><div id="kpi-y" class="num" style="color:var(--cyan);">7.00</div></div>
+          <div id="kpi-zone-card" class="kpi zone-db"><div class="lbl">控制區間 Zone</div><div id="kpi-zone" class="num" style="font-size:14.5px;color:var(--db);">Deadband</div></div>
+          <div class="kpi"><div class="lbl">Deadband [低, 高]</div><div id="kpi-gap" class="num" style="font-size:14.5px;">[6.5, 7.5]</div></div>
+          <div id="kpi-ua-card" class="kpi"><div class="lbl">酸閥 ua / HL</div><div id="kpi-ua" class="num" style="font-size:15px;color:var(--acid);">0.0% / 100%</div></div>
+          <div id="kpi-ub-card" class="kpi"><div class="lbl">鹼閥 ub / HL</div><div id="kpi-ub" class="num" style="font-size:15px;color:var(--base);">0.0% / 100%</div></div>
+          <div class="kpi"><div class="lbl">擾動 d(t) (pH)</div><div id="kpi-dist" class="num" style="color:var(--orange);">0.00</div></div>
+          <div class="kpi"><div class="lbl">Gap RMSE</div><div id="kpi-rmse" class="num">0.000</div></div>
         </div>
 
-        <div class="pipe-card">
-          <div class="pipe-header">
-            <span>管路延遲佇列（Pipe Delay FIFO Queue）— 控制器輸出的閥門開度須依序通過管路延遲才作用於反應槽</span>
-            <span id="pipe-info">延遲步數: -</span>
+        <div class="pipe-grid">
+          <div class="pipe-card">
+            <div class="pipe-header"><span style="color:var(--acid);font-weight:600;">酸管路延遲佇列 (Acid FIFO ↓pH)</span><span id="pipe-info-a">-</span></div>
+            <div id="pipe-cells-a" class="pipe-cells"></div>
           </div>
-          <div id="pipe-cells" class="pipe-cells"></div>
+          <div class="pipe-card">
+            <div class="pipe-header"><span style="color:var(--base);font-weight:600;">鹼管路延遲佇列 (Base FIFO ↑pH)</span><span id="pipe-info-b">-</span></div>
+            <div id="pipe-cells-b" class="pipe-cells"></div>
+          </div>
         </div>
 
         <div class="chart-card">
           <div class="chart-head">
-            <span class="chart-title">過程響應 Output PV y(t) vs 設定值 Setpoint r(t)</span>
+            <span class="chart-title">槽內 pH 響應 y(t) 與 Gap Control Deadband [SP_base, SP_acid]</span>
             <div class="legend">
-              <span class="legend-item"><span class="swatch" style="background:var(--cyan);"></span>PV y(t)</span>
-              <span class="legend-item"><span class="swatch dashed" style="border-color:var(--amber);"></span>SP r(t)</span>
+              <span class="legend-item"><span class="swatch" style="background:var(--cyan);"></span>pH y(t)</span>
+              <span class="legend-item"><span class="swatch dashed" style="border-color:var(--acid);"></span>Acid SP (高)</span>
+              <span class="legend-item"><span class="swatch dashed" style="border-color:var(--base);"></span>Base SP (低)</span>
+              <span class="legend-item"><span class="swatch" style="background:rgba(52,211,153,0.45);height:9px;"></span>Deadband</span>
             </div>
           </div>
           <div class="canvas-wrap"><canvas id="cv-live-y"></canvas></div>
         </div>
 
-        <div class="chart-card">
-          <div class="chart-head">
-            <span class="chart-title">控制器輸出 Valve Opening u(t) vs 管路延遲後 u(t−θd) 與 Output High Limit</span>
-            <div class="legend">
-              <span class="legend-item"><span class="swatch" style="background:var(--emerald);"></span>開度 u(t)</span>
-              <span class="legend-item"><span class="swatch dashed" style="border-color:var(--violet);"></span>延遲後 u(t−θd)</span>
-              <span class="legend-item"><span class="swatch dashed" style="border-color:var(--rose);"></span>Output High Limit</span>
+        <div class="chart-grid-2">
+          <div class="chart-card">
+            <div class="chart-head">
+              <span class="chart-title" style="color:var(--acid);">酸閥開度 ua(t) vs 延遲 ua(t−θa) &amp; HL</span>
+              <div class="legend">
+                <span class="legend-item"><span class="swatch" style="background:var(--acid);"></span>ua</span>
+                <span class="legend-item"><span class="swatch dashed" style="border-color:var(--violet);"></span>延遲</span>
+                <span class="legend-item"><span class="swatch dashed" style="border-color:var(--amber);"></span>HL</span>
+              </div>
             </div>
+            <div class="canvas-wrap med"><canvas id="cv-live-ua"></canvas></div>
           </div>
-          <div class="canvas-wrap"><canvas id="cv-live-u"></canvas></div>
+          <div class="chart-card">
+            <div class="chart-head">
+              <span class="chart-title" style="color:var(--base);">鹼閥開度 ub(t) vs 延遲 ub(t−θb) &amp; HL</span>
+              <div class="legend">
+                <span class="legend-item"><span class="swatch" style="background:var(--base);"></span>ub</span>
+                <span class="legend-item"><span class="swatch dashed" style="border-color:var(--violet);"></span>延遲</span>
+                <span class="legend-item"><span class="swatch dashed" style="border-color:var(--amber);"></span>HL</span>
+              </div>
+            </div>
+            <div class="canvas-wrap med"><canvas id="cv-live-ub"></canvas></div>
+          </div>
         </div>
 
         <div class="chart-card">
           <div class="chart-head">
-            <span class="chart-title">外部隨機擾動 Load Disturbance d(t)</span>
-            <div class="legend">
-              <span class="legend-item"><span class="swatch" style="background:var(--orange);"></span>d(t)</span>
-            </div>
+            <span class="chart-title">進水 pH 擾動 d(t)（正值偏鹼 → 酸啟動；負值偏酸 → 鹼啟動）</span>
           </div>
           <div class="canvas-wrap compact"><canvas id="cv-live-d"></canvas></div>
         </div>
+
+        <div class="chart-card">
+          <div class="chart-head">
+            <span class="chart-title">用藥面積評估 — 累積酸/鹼閥門面積 (∫ua dt, ∫ub dt)</span>
+            <div class="legend">
+              <span class="legend-item" style="color:var(--acid);font-weight:600;"><span class="swatch" style="background:var(--acid);"></span>酸面積: <span id="area-a-val">0.0</span> %·s</span>
+              <span class="legend-item" style="color:var(--base);font-weight:600;"><span class="swatch" style="background:var(--base);"></span>鹼面積: <span id="area-b-val">0.0</span> %·s</span>
+              <span class="legend-item" style="color:var(--amber);font-weight:600;"><span class="swatch dashed" style="border-color:var(--amber);"></span>總用藥: <span id="area-tot-val">0.0</span> %·s</span>
+            </div>
+          </div>
+          <div class="canvas-wrap compact"><canvas id="cv-live-area"></canvas></div>
+        </div>
       </div>
 
-      <!-- TAB 2: Before vs After Comparison -->
+      <!-- TAB 2: COMPARE -->
       <div id="tab-compare" class="tab-panel">
         <div id="comp-empty" class="empty-msg">
-          尚未執行 VRFT 最佳化。請點擊左側「<strong>2. 執行 VRFT 最佳化</strong>」，系統將在同一未知模型、相同設定值與相同隨機擾動序列下產生調整前後完整對比。
+          請點擊左側「<strong>執行雙邊 VRFT 最佳化</strong>」，系統將在同一雙邊 pH 模型、相同 Deadband 與相同鹼性/酸性擾動序列下產生完整對比。
         </div>
-        <div id="comp-content" style="display:none;flex-direction:column;gap:12px;">
+        <div id="comp-content" style="display:none;flex-direction:column;gap:11px;">
           <div class="comp-table-wrap">
             <table class="comp-table">
-              <thead>
-                <tr>
-                  <th>效能指標 (同一模型 &amp; 相同擾動)</th>
-                  <th>調整前 Initial PID</th>
-                  <th>調整後 VRFT PID</th>
-                  <th>改善幅度</th>
-                </tr>
-              </thead>
+              <thead><tr><th>Gap Control 效能指標</th><th>調整前 Initial</th><th>調整後 VRFT</th><th>改善幅度</th></tr></thead>
               <tbody id="comp-tbody"></tbody>
             </table>
           </div>
-
           <div class="chart-card">
             <div class="chart-head">
-              <span class="chart-title">對比 1：系統響應 PV y(t) — Initial PID vs VRFT PID</span>
+              <span class="chart-title">對比 1：pH 響應 y(t) — Initial vs VRFT（綠色帶為 Deadband）</span>
               <div class="legend">
-                <span class="legend-item"><span class="swatch dashed" style="border-color:var(--amber);"></span>SP r(t)</span>
-                <span class="legend-item"><span class="swatch" style="background:#94a3b8;"></span>Initial PID PV</span>
-                <span class="legend-item"><span class="swatch" style="background:var(--cyan);"></span>VRFT PID PV</span>
+                <span class="legend-item"><span class="swatch" style="background:#94a3b8;"></span>Initial pH</span>
+                <span class="legend-item"><span class="swatch" style="background:var(--cyan);"></span>VRFT pH</span>
               </div>
             </div>
             <div class="canvas-wrap"><canvas id="cv-comp-y"></canvas></div>
           </div>
-
-          <div class="chart-card">
-            <div class="chart-head">
-              <span class="chart-title">對比 2：閥門開度 u(t) 與 VRFT Output High Limit</span>
-              <div class="legend">
-                <span class="legend-item"><span class="swatch" style="background:#94a3b8;"></span>Initial u(t)</span>
-                <span class="legend-item"><span class="swatch" style="background:var(--emerald);"></span>VRFT u(t)</span>
-                <span class="legend-item"><span class="swatch dashed" style="border-color:var(--rose);"></span>VRFT Output High Limit</span>
-              </div>
+          <div class="chart-grid-2">
+            <div class="chart-card">
+              <div class="chart-head"><span class="chart-title" style="color:var(--acid);">對比 2A：酸閥 ua(t) &amp; VRFT HighLimit</span></div>
+              <div class="canvas-wrap med"><canvas id="cv-comp-ua"></canvas></div>
             </div>
-            <div class="canvas-wrap"><canvas id="cv-comp-u"></canvas></div>
+            <div class="chart-card">
+              <div class="chart-head"><span class="chart-title" style="color:var(--base);">對比 2B：鹼閥 ub(t) &amp; VRFT HighLimit</span></div>
+              <div class="canvas-wrap med"><canvas id="cv-comp-ub"></canvas></div>
+            </div>
           </div>
-
+          <div class="chart-card">
+            <div class="chart-head"><span class="chart-title">對比 3：注入的鹼性 / 酸性擾動波形 d(t)</span></div>
+            <div class="canvas-wrap compact"><canvas id="cv-comp-d"></canvas></div>
+          </div>
           <div class="chart-card">
             <div class="chart-head">
-              <span class="chart-title">對比 3：注入的隨機擾動序列 d(t)</span>
+              <span class="chart-title">對比 4：累積用藥面積評估 (∫ua dt, ∫ub dt) — Initial vs VRFT</span>
               <div class="legend">
-                <span class="legend-item"><span class="swatch" style="background:var(--orange);"></span>d(t)</span>
+                <span class="legend-item"><span class="swatch dashed" style="border-color:#94a3b8;"></span>Initial 總面積</span>
+                <span class="legend-item"><span class="swatch" style="background:var(--amber);"></span>VRFT 總面積</span>
+                <span class="legend-item"><span class="swatch" style="background:var(--acid);"></span>VRFT 酸面積</span>
+                <span class="legend-item"><span class="swatch" style="background:var(--base);"></span>VRFT 鹼面積</span>
               </div>
             </div>
-            <div class="canvas-wrap compact"><canvas id="cv-comp-d"></canvas></div>
+            <div class="canvas-wrap compact"><canvas id="cv-comp-area"></canvas></div>
           </div>
         </div>
       </div>
 
-      <!-- TAB 3: Training Data -->
+      <!-- TAB 3: TRAINING -->
       <div id="tab-training" class="tab-panel">
+        <div id="pe-summary-strip" class="pe-strip">
+          執行雙邊 VRFT 後，下方將以<strong>粉紅色區塊標示 Acid PE 區段</strong>、<strong>藍色區塊標示 Base PE 區段</strong>。
+        </div>
         <div class="chart-card">
           <div class="chart-head">
-            <span class="chart-title">閉迴路訓練資料：設定值 r(t) 與實際量測輸出 y(t)</span>
-            <div class="legend">
-              <span class="legend-item"><span class="swatch dashed" style="border-color:var(--amber);"></span>r(t)</span>
-              <span class="legend-item"><span class="swatch" style="background:var(--cyan);"></span>y(t)</span>
-            </div>
+            <span class="chart-title">閉迴路訓練資料：pH y(t)（粉紅 = Acid PE，藍 = Base PE）</span>
           </div>
           <div class="canvas-wrap"><canvas id="cv-tr-y"></canvas></div>
         </div>
-
-        <div class="chart-card">
-          <div class="chart-head">
-            <span class="chart-title">閉迴路訓練資料：控制器輸出閥門開度 u(t)</span>
-            <div class="legend">
-              <span class="legend-item"><span class="swatch" style="background:var(--emerald);"></span>u(t)</span>
-              <span class="legend-item"><span class="swatch dashed" style="border-color:var(--violet);"></span>延遲後 u(t−θd)</span>
-            </div>
+        <div class="chart-grid-2">
+          <div class="chart-card">
+            <div class="chart-head"><span class="chart-title" style="color:var(--acid);">酸閥訓練資料 ua(t)</span></div>
+            <div class="canvas-wrap med"><canvas id="cv-tr-ua"></canvas></div>
           </div>
-          <div class="canvas-wrap"><canvas id="cv-tr-u"></canvas></div>
+          <div class="chart-card">
+            <div class="chart-head"><span class="chart-title" style="color:var(--base);">鹼閥訓練資料 ub(t)</span></div>
+            <div class="canvas-wrap med"><canvas id="cv-tr-ub"></canvas></div>
+          </div>
         </div>
       </div>
     </main>
@@ -741,27 +607,24 @@
   <script>
     "use strict";
 
-    // App State
     const state = {
       connected: false,
       playing: false,
       speed: 1,
       mode: "initial_pid",
       dt: 0.5,
-      delaySteps: 4,
+      delayA: 4,
+      delayB: 4,
       timerId: null,
       inFlight: false,
-      pendingDisturbance: 0,
+      pendingDist: 0,
       vrftResult: null,
       initialPid: null,
       trainingData: null,
       comparison: null,
       revealVisible: false,
-      maxLivePoints: 260,
-      live: {
-        t: [], sp: [], y: [], u: [], uDel: [], d: [], sat: [],
-      },
-      latestPipe: [],
+      maxPoints: 260,
+      live: { t: [], y: [], spa: [], spb: [], ua: [], ub: [], uaDel: [], ubDel: [], d: [], satA: [], satB: [], areaA: [], areaB: [], areaTot: [] },
     };
 
     const $ = (id) => document.getElementById(id);
@@ -784,7 +647,6 @@
       return data;
     }
 
-    // HiDPI Canvas 2D Chart Engine
     function drawChart(canvasId, opts) {
       const canvas = $(canvasId);
       if (!canvas) return;
@@ -797,11 +659,9 @@
       const ctx = canvas.getContext("2d");
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      const W = rect.width;
-      const H = rect.height;
-      const padL = 48, padR = 14, padT = 12, padB = 24;
-      const plotW = W - padL - padR;
-      const plotH = H - padT - padB;
+      const W = rect.width, H = rect.height;
+      const padL = 44, padR = 12, padT = 10, padB = 22;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
 
       ctx.clearRect(0, 0, W, H);
       ctx.fillStyle = "#0d1526";
@@ -810,127 +670,118 @@
       const xArr = opts.x || [];
       const series = opts.series || [];
       const hLines = opts.hLines || [];
+      const hBand = opts.hBand || null;
+      const highlights = opts.highlights || [];
       const satMask = opts.satMask || null;
 
       let xMin = 0, xMax = 10;
-      if (xArr.length >= 2) {
-        xMin = xArr[0];
-        xMax = xArr[xArr.length - 1];
-        if (xMax <= xMin) xMax = xMin + 1;
-      } else if (xArr.length === 1) {
-        xMin = Math.max(0, xArr[0] - 5);
-        xMax = xArr[0] + 5;
-      }
+      if (xArr.length >= 2) { xMin = xArr[0]; xMax = xArr[xArr.length - 1]; if (xMax <= xMin) xMax = xMin + 1; }
+      else if (xArr.length === 1) { xMin = Math.max(0, xArr[0] - 5); xMax = xArr[0] + 5; }
 
       let yMin = opts.yMin !== undefined ? opts.yMin : Infinity;
       let yMax = opts.yMax !== undefined ? opts.yMax : -Infinity;
       if (opts.yMin === undefined || opts.yMax === undefined) {
-        for (const s of series) {
-          for (const v of s.data) {
-            if (Number.isFinite(v)) {
-              if (opts.yMin === undefined && v < yMin) yMin = v;
-              if (opts.yMax === undefined && v > yMax) yMax = v;
-            }
-          }
+        for (const s of series) for (const v of s.data) if (Number.isFinite(v)) {
+          if (opts.yMin === undefined && v < yMin) yMin = v;
+          if (opts.yMax === undefined && v > yMax) yMax = v;
         }
         for (const hl of hLines) {
           if (opts.yMin === undefined && hl.y < yMin) yMin = hl.y;
           if (opts.yMax === undefined && hl.y > yMax) yMax = hl.y;
         }
-        if (!Number.isFinite(yMin) || !Number.isFinite(yMax)) { yMin = 0; yMax = 100; }
-        const span = Math.max(yMax - yMin, opts.minSpan || 4);
-        if (opts.yMin === undefined) yMin -= span * 0.12;
-        if (opts.yMax === undefined) yMax += span * 0.12;
+        if (hBand) {
+          if (opts.yMin === undefined && hBand.lo < yMin) yMin = hBand.lo;
+          if (opts.yMax === undefined && hBand.hi > yMax) yMax = hBand.hi;
+        }
+        if (!Number.isFinite(yMin) || !Number.isFinite(yMax)) { yMin = 0; yMax = 14; }
+        const span = Math.max(yMax - yMin, opts.minSpan || 2);
+        if (opts.yMin === undefined) yMin -= span * 0.14;
+        if (opts.yMax === undefined) yMax += span * 0.14;
       }
 
       const toX = (x) => padL + ((x - xMin) / (xMax - xMin)) * plotW;
       const toY = (y) => padT + plotH - ((y - yMin) / (yMax - yMin)) * plotH;
 
-      // Grid lines
-      ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
+      // Grid
+      ctx.strokeStyle = "rgba(148,163,184,0.13)";
       ctx.lineWidth = 1;
-      ctx.font = "10.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+      ctx.font = "10px sans-serif";
       ctx.fillStyle = "#94a3b8";
-
-      const yTicks = 4;
-      ctx.textAlign = "right";
-      ctx.textBaseline = "middle";
-      for (let i = 0; i <= yTicks; i++) {
-        const yv = yMin + (i / yTicks) * (yMax - yMin);
+      ctx.textAlign = "right"; ctx.textBaseline = "middle";
+      for (let i = 0; i <= 4; i++) {
+        const yv = yMin + (i / 4) * (yMax - yMin);
         const py = toY(yv);
-        ctx.beginPath();
-        ctx.moveTo(padL, py);
-        ctx.lineTo(padL + plotW, py);
-        ctx.stroke();
-        ctx.fillText(Math.abs(yv) >= 100 ? yv.toFixed(0) : yv.toFixed(1), padL - 6, py);
+        ctx.beginPath(); ctx.moveTo(padL, py); ctx.lineTo(padL + plotW, py); ctx.stroke();
+        ctx.fillText(Math.abs(yv) >= 10 ? yv.toFixed(1) : yv.toFixed(2), padL - 5, py);
       }
-
-      const xTicks = 5;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "top";
-      for (let i = 0; i <= xTicks; i++) {
-        const xv = xMin + (i / xTicks) * (xMax - xMin);
+      ctx.textAlign = "center"; ctx.textBaseline = "top";
+      for (let i = 0; i <= 5; i++) {
+        const xv = xMin + (i / 5) * (xMax - xMin);
         const px = toX(xv);
-        ctx.beginPath();
-        ctx.moveTo(px, padT);
-        ctx.lineTo(px, padT + plotH);
-        ctx.stroke();
-        ctx.fillText(`${xv.toFixed(0)}s`, px, padT + plotH + 6);
+        ctx.beginPath(); ctx.moveTo(px, padT); ctx.lineTo(px, padT + plotH); ctx.stroke();
+        ctx.fillText(`${xv.toFixed(0)}s`, px, padT + plotH + 5);
       }
 
-      // Zero line if inside range
-      if (opts.zeroLine && yMin < 0 && yMax > 0) {
-        const py0 = toY(0);
-        ctx.strokeStyle = "rgba(226, 232, 240, 0.25)";
-        ctx.beginPath();
-        ctx.moveTo(padL, py0);
-        ctx.lineTo(padL + plotW, py0);
-        ctx.stroke();
+      ctx.save();
+      ctx.beginPath(); ctx.rect(padL, padT, plotW, plotH); ctx.clip();
+
+      // Horizontal Deadband shading
+      if (hBand) {
+        const pyHi = toY(hBand.hi), pyLo = toY(hBand.lo);
+        ctx.fillStyle = hBand.color || "rgba(52,211,153,0.12)";
+        ctx.fillRect(padL, pyHi, plotW, Math.max(0, pyLo - pyHi));
       }
 
-      // Saturation shading
-      if (satMask && satMask.length === xArr.length && xArr.length >= 2) {
-        ctx.fillStyle = "rgba(251, 113, 133, 0.17)";
-        const stepPx = Math.max(2, plotW / Math.max(xArr.length, 1));
-        for (let k = 0; k < satMask.length; k++) {
-          if (satMask[k]) {
-            const px = toX(xArr[k]);
-            ctx.fillRect(px - stepPx * 0.5, padT, stepPx, plotH);
-          }
+      // Vertical PE Highlight Ranges
+      for (const hl of highlights) {
+        if (!xArr.length) continue;
+        const px1 = Math.max(padL, toX(hl.start));
+        const px2 = Math.min(padL + plotW, toX(hl.end));
+        if (px2 > px1) {
+          ctx.fillStyle = hl.fill;
+          ctx.fillRect(px1, padT, px2 - px1, plotH);
+          ctx.save();
+          ctx.strokeStyle = hl.stroke;
+          ctx.lineWidth = 1.2;
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          ctx.moveTo(px1, padT); ctx.lineTo(px1, padT + plotH);
+          ctx.moveTo(px2, padT); ctx.lineTo(px2, padT + plotH);
+          ctx.stroke();
+          ctx.restore();
         }
       }
 
-      // Clip inside plot area for curves
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(padL, padT, plotW, plotH);
-      ctx.clip();
+      if (satMask && satMask.length === xArr.length && xArr.length >= 2) {
+        ctx.fillStyle = "rgba(251,191,36,0.16)";
+        const stepPx = Math.max(2, plotW / xArr.length);
+        for (let k = 0; k < satMask.length; k++) if (satMask[k]) ctx.fillRect(toX(xArr[k]) - stepPx * 0.5, padT, stepPx, plotH);
+      }
 
-      // Horizontal reference lines (e.g., Output High Limit)
+      if (opts.zeroLine && yMin < 0 && yMax > 0) {
+        const py0 = toY(0);
+        ctx.strokeStyle = "rgba(226,232,240,0.28)";
+        ctx.beginPath(); ctx.moveTo(padL, py0); ctx.lineTo(padL + plotW, py0); ctx.stroke();
+      }
+
       for (const hl of hLines) {
         const py = toY(hl.y);
         ctx.save();
         ctx.strokeStyle = hl.color;
-        ctx.lineWidth = hl.width || 1.6;
+        ctx.lineWidth = hl.width || 1.5;
         ctx.setLineDash(hl.dash || [6, 4]);
-        ctx.beginPath();
-        ctx.moveTo(padL, py);
-        ctx.lineTo(padL + plotW, py);
-        ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(padL, py); ctx.lineTo(padL + plotW, py); ctx.stroke();
         ctx.restore();
         if (hl.label) {
-          ctx.fillStyle = hl.color;
-          ctx.font = "bold 10.5px sans-serif";
-          ctx.textAlign = "right";
-          ctx.textBaseline = "bottom";
-          ctx.fillText(hl.label, padL + plotW - 6, py - 3);
+          ctx.fillStyle = hl.color; ctx.font = "bold 10px sans-serif";
+          ctx.textAlign = "right"; ctx.textBaseline = "bottom";
+          ctx.fillText(hl.label, padL + plotW - 5, py - 2);
         }
       }
 
-      // Data Series
       for (const s of series) {
         const arr = s.data;
-        if (!arr || arr.length === 0) continue;
+        if (!arr || !arr.length) continue;
         ctx.save();
         ctx.strokeStyle = s.color;
         ctx.lineWidth = s.width || 2;
@@ -940,154 +791,154 @@
         for (let k = 0; k < Math.min(arr.length, xArr.length); k++) {
           const val = arr[k];
           if (!Number.isFinite(val)) continue;
-          const px = toX(xArr[k]);
-          const py = toY(val);
-          if (!started) { ctx.moveTo(px, py); started = true; }
-          else ctx.lineTo(px, py);
+          const px = toX(xArr[k]), py = toY(val);
+          if (!started) { ctx.moveTo(px, py); started = true; } else ctx.lineTo(px, py);
         }
         ctx.stroke();
         ctx.restore();
       }
       ctx.restore();
-
-      // Border
-      ctx.strokeStyle = "#243354";
-      ctx.lineWidth = 1;
-      ctx.strokeRect(padL, padT, plotW, plotH);
+      ctx.strokeStyle = "#243354"; ctx.lineWidth = 1; ctx.strokeRect(padL, padT, plotW, plotH);
     }
 
-    function renderPipeQueue(buffer) {
-      const container = $("pipe-cells");
-      const n = buffer && buffer.length ? buffer.length : state.delaySteps;
-      $("pipe-info").textContent = `延遲步數: ${n} steps (${(n * state.dt).toFixed(1)} s)`;
-      const cells = buffer && buffer.length ? buffer : new Array(n).fill(0);
-      // Display from entrance (right/newest) to exit (left/oldest driving plant)
-      const html = [];
+    function renderPipe(containerId, infoId, buffer, rgb, fallbackLen) {
+      const cells = buffer && buffer.length ? buffer : new Array(fallbackLen).fill(0);
+      $(infoId).textContent = `${cells.length} steps (${(cells.length * state.dt).toFixed(1)}s)`;
+      const out = [];
       for (let i = 0; i < cells.length; i++) {
         const v = Number(cells[i]);
         const alpha = Math.min(0.65, Math.max(0.05, (v / 100) * 0.65));
-        const tag = i === 0 ? "出口→反應槽" : (i === cells.length - 1 ? "入口←閥門" : `t−${(cells.length - 1 - i) * state.dt}s`);
-        html.push(
-          `<div class="pipe-cell" style="background:rgba(167,139,250,${alpha.toFixed(2)});">
-            <div class="idx">${tag}</div>
-            <div class="val">${v.toFixed(1)}%</div>
-          </div>`
-        );
-        if (i < cells.length - 1) html.push(`<div class="pipe-arrow">◀</div>`);
+        const tag = i === 0 ? "出口" : (i === cells.length - 1 ? "入口" : `−${((cells.length - 1 - i) * state.dt).toFixed(0)}s`);
+        out.push(`<div class="pipe-cell" style="background:rgba(${rgb},${alpha.toFixed(2)});"><div class="idx">${tag}</div><div class="val">${v.toFixed(0)}%</div></div>`);
+        if (i < cells.length - 1) out.push(`<div class="pipe-arrow">◀</div>`);
       }
-      container.innerHTML = html.join("");
+      $(containerId).innerHTML = out.join("");
     }
 
-    function getActiveHighLimit() {
+    function getActiveLimits() {
       if (state.mode === "vrft_pid" && state.vrftResult) {
-        return state.vrftResult.output_high_limit;
+        return [state.vrftResult.acid.output_high_limit, state.vrftResult.base.output_high_limit];
       }
       if (state.mode === "initial_pid" && state.initialPid) {
-        return state.initialPid.output_high_limit;
+        return [state.initialPid.acid.output_high_limit, state.initialPid.base.output_high_limit];
       }
-      return 100.0;
+      return [100, 100];
     }
 
-    function renderLiveCharts() {
+    function renderLive() {
       const lv = state.live;
+      const spA = Number($("slider-spa").value);
+      const spB = Number($("slider-spb").value);
+      const [hlA, hlB] = getActiveLimits();
+
       drawChart("cv-live-y", {
         x: lv.t,
-        yMin: 0,
-        minSpan: 30,
+        minSpan: 3.5,
+        hBand: { lo: spB, hi: spA, color: "rgba(52,211,153,0.13)" },
+        hLines: [
+          { y: spA, color: "#fb7185", dash: [5, 4], label: `Acid SP ${spA.toFixed(1)}` },
+          { y: spB, color: "#60a5fa", dash: [5, 4], label: `Base SP ${spB.toFixed(1)}` },
+        ],
+        series: [{ data: lv.y, color: "#38bdf8", width: 2.3 }],
+      });
+
+      drawChart("cv-live-ua", {
+        x: lv.t, yMin: 0, yMax: 105, satMask: lv.satA,
+        hLines: [{ y: hlA, color: "#fbbf24", dash: [5, 3], label: `HL ${hlA.toFixed(0)}%` }],
         series: [
-          { data: lv.sp, color: "#fbbf24", width: 1.8, dash: [6, 4] },
-          { data: lv.y, color: "#38bdf8", width: 2.2 },
+          { data: lv.uaDel, color: "#a78bfa", width: 1.5, dash: [4, 3] },
+          { data: lv.ua, color: "#fb7185", width: 2.1 },
         ],
       });
 
-      const hi = getActiveHighLimit();
-      drawChart("cv-live-u", {
-        x: lv.t,
-        yMin: 0,
-        yMax: 105,
-        satMask: lv.sat,
-        hLines: [
-          { y: hi, color: "#fb7185", width: 1.6, dash: [6, 4], label: `High Limit ${hi.toFixed(1)}%` },
-        ],
+      drawChart("cv-live-ub", {
+        x: lv.t, yMin: 0, yMax: 105, satMask: lv.satB,
+        hLines: [{ y: hlB, color: "#fbbf24", dash: [5, 3], label: `HL ${hlB.toFixed(0)}%` }],
         series: [
-          { data: lv.uDel, color: "#a78bfa", width: 1.7, dash: [5, 3] },
-          { data: lv.u, color: "#34d399", width: 2.2 },
+          { data: lv.ubDel, color: "#a78bfa", width: 1.5, dash: [4, 3] },
+          { data: lv.ub, color: "#60a5fa", width: 2.1 },
         ],
       });
 
       drawChart("cv-live-d", {
-        x: lv.t,
-        zeroLine: true,
-        minSpan: 10,
+        x: lv.t, zeroLine: true, minSpan: 2,
+        series: [{ data: lv.d, color: "#fb923c", width: 1.8 }],
+      });
+
+      drawChart("cv-live-area", {
+        x: lv.t, yMin: 0, minSpan: 100,
         series: [
-          { data: lv.d, color: "#fb923c", width: 1.9 },
+          { data: lv.areaA, color: "#fb7185", width: 2.0 },
+          { data: lv.areaB, color: "#60a5fa", width: 2.0 },
+          { data: lv.areaTot, color: "#fbbf24", width: 2.1, dash: [5, 3] },
         ],
       });
     }
 
     function renderComparison() {
       const comp = state.comparison;
-      if (!comp) {
-        $("comp-empty").style.display = "block";
-        $("comp-content").style.display = "none";
-        return;
-      }
-      $("comp-empty").style.display = "none";
-      $("comp-content").style.display = "flex";
+      if (!comp) { $("comp-empty").style.display = "block"; $("comp-content").style.display = "none"; return; }
+      $("comp-empty").style.display = "none"; $("comp-content").style.display = "flex";
 
-      const ki = comp.initial.kpis;
-      const kv = comp.vrft.kpis;
-      const imp = comp.improvements;
-      const hiLimit = comp.vrft.output_high_limit;
-
-      const fmtBadge = (pct, goodWhenPositive = true) => {
-        const good = goodWhenPositive ? pct > 0 : pct < 0;
-        const cls = good ? "badge-good" : "badge-warn";
-        const sign = pct > 0 ? "↓ " : (pct < 0 ? "↑ " : "");
-        return `<span class="${cls}">${sign}${Math.abs(pct).toFixed(1)}%</span>`;
+      const ki = comp.initial.kpis, kv = comp.vrft.kpis, imp = comp.improvements;
+      const badge = (v, goodPos = true) => {
+        const good = goodPos ? v > 0 : v < 0;
+        return `<span class="${good ? "badge-good" : "badge-warn"}">${v > 0 ? "↓ " : (v < 0 ? "↑ " : "")}${Math.abs(v).toFixed(1)}%</span>`;
       };
-
       const rows = [
-        ["IAE (誤差絕對值積分)", ki.iae.toFixed(1), kv.iae.toFixed(1), fmtBadge(imp.iae_reduction_pct)],
-        ["RMSE (均方根誤差)", ki.rmse.toFixed(2), kv.rmse.toFixed(2), fmtBadge(imp.rmse_reduction_pct)],
-        ["最大超越量 Overshoot (%)", `${ki.max_overshoot_pct.toFixed(1)}%`, `${kv.max_overshoot_pct.toFixed(1)}%`, kv.max_overshoot_pct <= ki.max_overshoot_pct + 2 ? `<span class="badge-good">受控</span>` : `<span class="badge-warn">較高</span>`],
-        ["平均穩定時間 Settling (s)", ki.settling_time !== null ? `${ki.settling_time.toFixed(1)} s` : "-", kv.settling_time !== null ? `${kv.settling_time.toFixed(1)} s` : "-", "-"],
-        ["最大閥門開度 Max u (%)", `${ki.max_u.toFixed(1)}%`, `${kv.max_u.toFixed(1)}%`, `Limit ${hiLimit.toFixed(1)}%`],
-        ["高限觸發次數 (High Limit Hits)", `${ki.saturation_hits} (${ki.saturation_pct.toFixed(1)}%)`, `${kv.saturation_hits} (${kv.saturation_pct.toFixed(1)}%)`, "-"],
+        ["Gap IAE (越界誤差積分)", ki.gap_iae.toFixed(1), kv.gap_iae.toFixed(1), badge(imp.gap_iae_reduction_pct)],
+        ["Gap RMSE (越界均方根誤差)", ki.gap_rmse.toFixed(3), kv.gap_rmse.toFixed(3), badge(imp.gap_rmse_reduction_pct)],
+        ["Deadband 內時間比例", `${ki.in_deadband_pct.toFixed(1)}%`, `${kv.in_deadband_pct.toFixed(1)}%`, kv.in_deadband_pct >= ki.in_deadband_pct ? `<span class="badge-good">↑ ${(kv.in_deadband_pct - ki.in_deadband_pct).toFixed(1)}%</span>` : "-"],
+        ["最大超出 Acid SP (pH)", ki.max_above_acid.toFixed(2), kv.max_above_acid.toFixed(2), "-"],
+        ["最大低於 Base SP (pH)", ki.max_below_base.toFixed(2), kv.max_below_base.toFixed(2), "-"],
+        ["酸閥 HL / 觸發次數", `100% / ${ki.sat_hits_a}`, `${comp.vrft.output_high_limit_a.toFixed(1)}% / ${kv.sat_hits_a}`, "-"],
+        ["鹼閥 HL / 觸發次數", `100% / ${ki.sat_hits_b}`, `${comp.vrft.output_high_limit_b.toFixed(1)}% / ${kv.sat_hits_b}`, "-"],
+        ["酸用藥面積 (∫ua dt)", `${ki.acid_usage.toFixed(1)} %·s`, `${kv.acid_usage.toFixed(1)} %·s`, "-"],
+        ["鹼用藥面積 (∫ub dt)", `${ki.base_usage.toFixed(1)} %·s`, `${kv.base_usage.toFixed(1)} %·s`, "-"],
+        ["總用藥面積 (%·s)", `${ki.total_usage.toFixed(1)} %·s`, `${kv.total_usage.toFixed(1)} %·s`, badge(imp.total_usage_reduction_pct || 0)],
       ];
       $("comp-tbody").innerHTML = rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td style="color:var(--cyan);font-weight:700;">${r[2]}</td><td>${r[3]}</td></tr>`).join("");
 
+      const spA = comp.sp_acid[0], spB = comp.sp_base[0];
       drawChart("cv-comp-y", {
-        x: comp.t,
-        yMin: 0,
-        minSpan: 30,
+        x: comp.t, minSpan: 3.5,
+        hBand: { lo: spB, hi: spA, color: "rgba(52,211,153,0.13)" },
+        hLines: [
+          { y: spA, color: "#fb7185", dash: [5, 4] },
+          { y: spB, color: "#60a5fa", dash: [5, 4] },
+        ],
         series: [
-          { data: comp.sp, color: "#fbbf24", width: 1.7, dash: [6, 4] },
-          { data: comp.initial.y, color: "#94a3b8", width: 1.9 },
+          { data: comp.initial.y, color: "#94a3b8", width: 1.8 },
           { data: comp.vrft.y, color: "#38bdf8", width: 2.3 },
         ],
       });
-
-      drawChart("cv-comp-u", {
-        x: comp.t,
-        yMin: 0,
-        yMax: 105,
-        satMask: comp.vrft.saturated_high,
-        hLines: [
-          { y: hiLimit, color: "#fb7185", width: 1.6, dash: [6, 4], label: `VRFT Limit ${hiLimit.toFixed(1)}%` },
-        ],
+      drawChart("cv-comp-ua", {
+        x: comp.t, yMin: 0, yMax: 105, satMask: comp.vrft.saturated_high_a,
+        hLines: [{ y: comp.vrft.output_high_limit_a, color: "#fbbf24", dash: [5, 3], label: `HL ${comp.vrft.output_high_limit_a.toFixed(0)}%` }],
         series: [
-          { data: comp.initial.u, color: "#94a3b8", width: 1.7 },
-          { data: comp.vrft.u, color: "#34d399", width: 2.2 },
+          { data: comp.initial.ua, color: "#94a3b8", width: 1.6 },
+          { data: comp.vrft.ua, color: "#fb7185", width: 2.1 },
         ],
       });
-
-      drawChart("cv-comp-d", {
-        x: comp.t,
-        zeroLine: true,
-        minSpan: 10,
+      drawChart("cv-comp-ub", {
+        x: comp.t, yMin: 0, yMax: 105, satMask: comp.vrft.saturated_high_b,
+        hLines: [{ y: comp.vrft.output_high_limit_b, color: "#fbbf24", dash: [5, 3], label: `HL ${comp.vrft.output_high_limit_b.toFixed(0)}%` }],
         series: [
-          { data: comp.disturbance, color: "#fb923c", width: 1.8 },
+          { data: comp.initial.ub, color: "#94a3b8", width: 1.6 },
+          { data: comp.vrft.ub, color: "#60a5fa", width: 2.1 },
+        ],
+      });
+      drawChart("cv-comp-d", {
+        x: comp.t, zeroLine: true, minSpan: 2,
+        series: [{ data: comp.disturbance, color: "#fb923c", width: 1.8 }],
+      });
+      drawChart("cv-comp-area", {
+        x: comp.t, yMin: 0, minSpan: 100,
+        series: [
+          { data: comp.initial.total_area || [], color: "#94a3b8", width: 1.8, dash: [5, 3] },
+          { data: comp.vrft.acid_area || [], color: "#fb7185", width: 1.8 },
+          { data: comp.vrft.base_area || [], color: "#60a5fa", width: 1.8 },
+          { data: comp.vrft.total_area || [], color: "#fbbf24", width: 2.2 },
         ],
       });
     }
@@ -1095,88 +946,103 @@
     function renderTraining() {
       const td = state.trainingData;
       if (!td) return;
+      const highlights = [];
+      let strip = "執行雙邊 VRFT 後，下方將以粉紅／藍色標示 Acid 與 Base 的 PE 自動選取區段。";
+      if (state.vrftResult) {
+        const ea = state.vrftResult.acid.excitation;
+        const eb = state.vrftResult.base.excitation;
+        if (ea && ea.enabled) highlights.push({ start: ea.start_time, end: ea.end_time, fill: "rgba(251,113,133,0.13)", stroke: "rgba(251,113,133,0.75)" });
+        if (eb && eb.enabled) highlights.push({ start: eb.start_time, end: eb.end_time, fill: "rgba(96,165,250,0.13)", stroke: "rgba(96,165,250,0.75)" });
+        strip = `<span style="color:var(--acid);font-weight:700;">Acid PE:</span> ${ea.start_time.toFixed(1)}–${ea.end_time.toFixed(1)}s (${ea.selected_samples}/${ea.total_samples}, SNR=${ea.snr_y.toFixed(1)})` +
+          ` &nbsp;|&nbsp; <span style="color:var(--base);font-weight:700;">Base PE:</span> ${eb.start_time.toFixed(1)}–${eb.end_time.toFixed(1)}s (${eb.selected_samples}/${eb.total_samples}, SNR=${eb.snr_y.toFixed(1)})`;
+      }
+      $("pe-summary-strip").innerHTML = strip;
+
       drawChart("cv-tr-y", {
-        x: td.t,
-        yMin: 0,
-        minSpan: 30,
-        series: [
-          { data: td.r, color: "#fbbf24", width: 1.6, dash: [6, 4] },
-          { data: td.y, color: "#38bdf8", width: 2.0 },
-        ],
+        x: td.t, minSpan: 3.5, highlights,
+        hBand: { lo: td.sp_base || 6.5, hi: td.sp_acid || 7.5, color: "rgba(52,211,153,0.09)" },
+        series: [{ data: td.y, color: "#38bdf8", width: 2.0 }],
       });
-      drawChart("cv-tr-u", {
-        x: td.t,
-        yMin: 0,
-        yMax: 105,
-        series: [
-          { data: td.u_delayed, color: "#a78bfa", width: 1.5, dash: [5, 3] },
-          { data: td.u, color: "#34d399", width: 2.0 },
-        ],
+      drawChart("cv-tr-ua", {
+        x: td.t, yMin: 0, yMax: 105, highlights: highlights.slice(0, 1),
+        series: [{ data: td.ua, color: "#fb7185", width: 1.9 }],
+      });
+      drawChart("cv-tr-ub", {
+        x: td.t, yMin: 0, yMax: 105, highlights: highlights.slice(1, 2),
+        series: [{ data: td.ub, color: "#60a5fa", width: 1.9 }],
       });
     }
 
     function updateParamCards() {
       const init = state.initialPid;
       if (init) {
-        $("p-init-kp").textContent = Number(init.kp).toFixed(4);
-        $("p-init-ki").textContent = Number(init.ki).toFixed(4);
-        $("p-init-kd").textContent = Number(init.kd).toFixed(4);
-        $("p-init-hi").textContent = `${Number(init.output_high_limit).toFixed(1)}%`;
+        $("ai-kp").textContent = Number(init.acid.kp).toFixed(2);
+        $("ai-ki").textContent = Number(init.acid.ki).toFixed(3);
+        $("ai-kd").textContent = Number(init.acid.kd).toFixed(2);
+        $("ai-hl").textContent = Number(init.acid.output_high_limit).toFixed(0);
+        $("bi-kp").textContent = Number(init.base.kp).toFixed(2);
+        $("bi-ki").textContent = Number(init.base.ki).toFixed(3);
+        $("bi-kd").textContent = Number(init.base.kd).toFixed(2);
+        $("bi-hl").textContent = Number(init.base.output_high_limit).toFixed(0);
       }
-      const res = state.vrftResult;
-      if (res) {
-        $("p-vrft-kp").textContent = Number(res.kp).toFixed(4);
-        $("p-vrft-ki").textContent = Number(res.ki).toFixed(4);
-        $("p-vrft-kd").textContent = Number(res.kd).toFixed(4);
-        $("p-vrft-hi").textContent = `${Number(res.output_high_limit).toFixed(1)}%`;
-        $("d-delay").textContent = `${res.estimated_delay_sec.toFixed(1)} s (${res.estimated_delay_steps})`;
-        $("d-gain").textContent = res.estimated_dc_gain.toFixed(3);
-        $("d-r2").textContent = res.vrft_fit_r2.toFixed(3);
-        $("d-taum").textContent = `${res.tau_m.toFixed(2)} s`;
+      const r = state.vrftResult;
+      if (r) {
+        const a = r.acid, b = r.base;
+        $("av-kp").textContent = a.kp.toFixed(3); $("av-ki").textContent = a.ki.toFixed(3);
+        $("av-kd").textContent = a.kd.toFixed(3); $("av-hl").textContent = a.output_high_limit.toFixed(1);
+        $("bv-kp").textContent = b.kp.toFixed(3); $("bv-ki").textContent = b.ki.toFixed(3);
+        $("bv-kd").textContent = b.kd.toFixed(3); $("bv-hl").textContent = b.output_high_limit.toFixed(1);
+        const fmtDiag = (ch, sign) => {
+          const validTag = ch.is_valid === false
+            ? `<span style="color:var(--amber);font-weight:700;" title="${(ch.invalid_reasons || []).join(' | ')}">⚠️ 無效</span>`
+            : `<span style="color:var(--db);font-weight:700;">✅ 有效</span>`;
+          const muLine = ch.pd_dc_gain !== null && ch.pd_dc_gain !== undefined
+            ? `<br>μ=${ch.pd_dc_gain.toFixed(3)} (偏移${ch.pd_allowable_offset_pct.toFixed(0)}%) [${ch.pd_dc_gain_safe_range[0].toFixed(2)}–${ch.pd_dc_gain_safe_range[1].toFixed(2)}]`
+            : "";
+          return `Delay: <strong>${ch.estimated_delay_sec}s</strong> · K̂: <strong>${sign}${ch.estimated_dc_gain.toFixed(3)}</strong> ${validTag}<br>R²: <strong>${ch.vrft_fit_r2.toFixed(3)}</strong> · PE: ${ch.excitation.start_time.toFixed(0)}–${ch.excitation.end_time.toFixed(0)}s${muLine}`;
+        };
+        $("diag-a").innerHTML = fmtDiag(a, "-");
+        $("diag-b").innerHTML = fmtDiag(b, "+");
         $("mode-vrft").disabled = false;
-        if (res.notes && res.notes.length) {
-          $("vrft-notes").style.display = "block";
-          $("vrft-notes").textContent = res.notes.join(" ");
-        } else {
-          $("vrft-notes").style.display = "none";
-        }
       } else {
-        ["p-vrft-kp", "p-vrft-ki", "p-vrft-kd", "p-vrft-hi", "d-delay", "d-gain", "d-r2", "d-taum"].forEach(id => $(id).textContent = "-");
-        $("vrft-notes").style.display = "none";
+        ["av-kp","av-ki","av-kd","av-hl","bv-kp","bv-ki","bv-kd","bv-hl"].forEach(id => $(id).textContent = "-");
+        $("diag-a").innerHTML = "Delay: - · Gain: -<br>R²: - · PE: -";
+        $("diag-b").innerHTML = "Delay: - · Gain: -<br>R²: - · PE: -";
         $("mode-vrft").disabled = true;
       }
-      $("kpi-hi").textContent = `${getActiveHighLimit().toFixed(1)}%`;
+      const [hlA, hlB] = getActiveLimits();
+      $("kpi-ua").textContent = `0.0% / ${hlA.toFixed(0)}%`;
+      $("kpi-ub").textContent = `0.0% / ${hlB.toFixed(0)}%`;
     }
 
     function setMode(mode) {
       if (mode === "vrft_pid" && !state.vrftResult) return;
       state.mode = mode;
-      document.querySelectorAll(".mode-group button").forEach(b => {
-        b.classList.toggle("btn-active", b.dataset.mode === mode);
-      });
-      const labels = {
-        open_loop: "Open-Loop 手動",
-        initial_pid: "Initial PID",
-        vrft_pid: "VRFT PID (已調教)",
-      };
-      $("mode-label").textContent = labels[mode] || mode;
-      $("manual-u-wrap").style.opacity = mode === "open_loop" ? "1" : "0.5";
-      $("kpi-hi").textContent = `${getActiveHighLimit().toFixed(1)}%`;
-      renderLiveCharts();
+      document.querySelectorAll(".mode-group button").forEach(b => b.classList.toggle("btn-active", b.dataset.mode === mode));
+      $("manual-wrap").style.opacity = mode === "open_loop" ? "1" : "0.5";
+      renderLive();
+    }
+
+    function updateGapDisplay() {
+      let spA = Number($("slider-spa").value), spB = Number($("slider-spb").value);
+      if (spA < spB + 0.2) { spA = Math.min(10.0, +(spB + 0.2).toFixed(1)); $("slider-spa").value = spA; }
+      $("spa-val").textContent = spA.toFixed(2);
+      $("spb-val").textContent = spB.toFixed(2);
+      $("db-width").textContent = `${(spA - spB).toFixed(2)} pH`;
+      $("kpi-gap").textContent = `[${spB.toFixed(1)}, ${spA.toFixed(1)}]`;
     }
 
     function clearLive() {
-      state.live = { t: [], sp: [], y: [], u: [], uDel: [], d: [], sat: [] };
-      state.pendingDisturbance = 0;
-      $("kpi-t").textContent = "0.0";
-      $("kpi-y").textContent = "0.00";
-      $("kpi-u").textContent = "0.0%";
-      $("kpi-udel").textContent = "0.0%";
-      $("kpi-dist").textContent = "0.00";
-      $("kpi-rmse").textContent = "0.00";
-      $("kpi-sat-card").classList.remove("sat-active");
-      renderPipeQueue(new Array(state.delaySteps).fill(0));
-      renderLiveCharts();
+      state.live = { t: [], y: [], spa: [], spb: [], ua: [], ub: [], uaDel: [], ubDel: [], d: [], satA: [], satB: [], areaA: [], areaB: [], areaTot: [] };
+      state.pendingDist = 0;
+      $("kpi-t").textContent = "0.0"; $("kpi-y").textContent = "7.00";
+      $("kpi-dist").textContent = "0.00"; $("kpi-rmse").textContent = "0.000";
+      $("area-a-val").textContent = "0.0"; $("area-b-val").textContent = "0.0"; $("area-tot-val").textContent = "0.0";
+      $("kpi-zone").textContent = "Deadband";
+      $("kpi-zone-card").className = "kpi zone-db";
+      renderPipe("pipe-cells-a", "pipe-info-a", null, "251,113,133", state.delayA);
+      renderPipe("pipe-cells-b", "pipe-info-b", null, "96,165,250", state.delayB);
+      renderLive();
     }
 
     async function doStep(nSteps = null) {
@@ -1185,83 +1051,79 @@
       try {
         const payload = {
           mode: state.mode,
-          setpoint: Number($("slider-sp").value),
-          manual_u: Number($("slider-manual-u").value),
+          sp_acid: Number($("slider-spa").value),
+          sp_base: Number($("slider-spb").value),
+          manual_ua: Number($("slider-mua").value),
+          manual_ub: Number($("slider-mub").value),
           auto_disturbance: $("chk-auto-dist").checked,
           disturbance_scale: Number($("slider-dist-scale").value),
           n_steps: nSteps !== null ? nSteps : state.speed,
         };
-        if (state.pendingDisturbance !== 0) {
-          payload.manual_disturbance = state.pendingDisturbance;
-          state.pendingDisturbance = 0;
-        }
+        if (state.pendingDist !== 0) { payload.manual_disturbance = state.pendingDist; state.pendingDist = 0; }
         const data = await api("/api/step", "POST", payload);
-        state.delaySteps = data.delay_steps;
+        state.delayA = data.delay_steps_a; state.delayB = data.delay_steps_b;
 
         for (const rec of data.steps) {
           const lv = state.live;
-          lv.t.push(rec.t);
-          lv.sp.push(rec.sp);
-          lv.y.push(rec.y);
-          lv.u.push(rec.u);
-          lv.uDel.push(rec.u_delayed);
+          lv.t.push(rec.t); lv.y.push(rec.y);
+          lv.spa.push(rec.sp_acid); lv.spb.push(rec.sp_base);
+          lv.ua.push(rec.ua); lv.ub.push(rec.ub);
+          lv.uaDel.push(rec.ua_delayed); lv.ubDel.push(rec.ub_delayed);
           lv.d.push(rec.disturbance);
-          lv.sat.push(rec.saturated_high);
-          if (lv.t.length > state.maxLivePoints) {
-            for (const key of Object.keys(lv)) lv[key].shift();
-          }
-          state.latestPipe = rec.delay_buffer;
+          lv.satA.push(rec.saturated_high_a); lv.satB.push(rec.saturated_high_b);
+          lv.areaA.push(rec.acid_area || 0); lv.areaB.push(rec.base_area || 0); lv.areaTot.push(rec.total_area || 0);
+          if (lv.t.length > state.maxPoints) for (const k of Object.keys(lv)) lv[k].shift();
         }
-
         const last = data.steps[data.steps.length - 1];
         if (last) {
           $("kpi-t").textContent = last.t.toFixed(1);
           $("kpi-y").textContent = last.y.toFixed(2);
-          $("kpi-sp").textContent = last.sp.toFixed(2);
-          $("kpi-u").textContent = `${last.u.toFixed(1)}%`;
-          $("kpi-udel").textContent = `${last.u_delayed.toFixed(1)}%`;
-          $("kpi-hi").textContent = `${last.output_high_limit.toFixed(1)}%`;
+          $("kpi-ua").textContent = `${last.ua.toFixed(1)}% / ${last.output_high_limit_a.toFixed(0)}%`;
+          $("kpi-ub").textContent = `${last.ub.toFixed(1)}% / ${last.output_high_limit_b.toFixed(0)}%`;
           $("kpi-dist").textContent = last.disturbance.toFixed(2);
-          $("kpi-rmse").textContent = data.kpis.rmse.toFixed(2);
-          $("kpi-sat-card").classList.toggle("sat-active", !!last.saturated_high);
-          renderPipeQueue(last.delay_buffer);
+          $("kpi-rmse").textContent = data.kpis.gap_rmse.toFixed(3);
+          $("area-a-val").textContent = (last.acid_area || 0).toFixed(1);
+          $("area-b-val").textContent = (last.base_area || 0).toFixed(1);
+          $("area-tot-val").textContent = (last.total_area || 0).toFixed(1);
+          const zc = $("kpi-zone-card");
+          if (last.zone === "acid_active") { zc.className = "kpi zone-acid"; $("kpi-zone").textContent = "Acid 酸端"; $("kpi-zone").style.color = "var(--acid)"; }
+          else if (last.zone === "base_active") { zc.className = "kpi zone-base"; $("kpi-zone").textContent = "Base 鹼端"; $("kpi-zone").style.color = "var(--base)"; }
+          else { zc.className = "kpi zone-db"; $("kpi-zone").textContent = "Deadband"; $("kpi-zone").style.color = "var(--db)"; }
+          renderPipe("pipe-cells-a", "pipe-info-a", last.delay_buffer_a, "251,113,133", state.delayA);
+          renderPipe("pipe-cells-b", "pipe-info-b", last.delay_buffer_b, "96,165,250", state.delayB);
         }
-        renderLiveCharts();
-      } catch (err) {
-        console.error(err);
-        stopPlaying();
-      } finally {
-        state.inFlight = false;
-      }
+        renderLive();
+      } catch (err) { console.error(err); stopPlaying(); }
+      finally { state.inFlight = false; }
     }
 
     function startPlaying() {
       if (state.playing) return;
       state.playing = true;
       $("btn-play").textContent = "⏸ 暫停模擬";
-      $("btn-play").classList.remove("btn-primary");
-      $("btn-play").classList.add("btn-amber");
+      $("btn-play").classList.replace("btn-primary", "btn-amber");
       state.timerId = setInterval(() => doStep(null), 160);
     }
-
     function stopPlaying() {
       state.playing = false;
       if (state.timerId) { clearInterval(state.timerId); state.timerId = null; }
       $("btn-play").textContent = "▶ 開始模擬";
-      $("btn-play").classList.add("btn-primary");
-      $("btn-play").classList.remove("btn-amber");
+      $("btn-play").classList.replace("btn-amber", "btn-primary");
     }
 
     function applyServerState(s) {
       state.dt = s.dt || 0.5;
-      state.delaySteps = s.delay_steps || 4;
+      state.delayA = s.delay_steps_a || 4;
+      state.delayB = s.delay_steps_b || 4;
       state.initialPid = s.initial_pid;
       state.vrftResult = s.vrft_result;
       state.trainingData = s.training_data;
       state.comparison = s.comparison;
       state.mode = s.live_mode || "initial_pid";
-      if (state.connected && s.plant_seed !== undefined) {
-        $("conn-text").textContent = `已連線 · Seed #${s.plant_seed}`;
+      if (state.connected && s.data_source) {
+        const src = s.data_source.is_simulated ? "Simulated" : "Online";
+        const tag = s.plant_seed !== null && s.plant_seed !== undefined ? ` #${s.plant_seed}` : "";
+        $("conn-text").textContent = `${src}${tag} · dt=${s.dt}s`;
       }
       updateParamCards();
       setMode(state.mode);
@@ -1271,73 +1133,55 @@
     }
 
     async function refreshReveal() {
-      if (!state.revealVisible) {
-        $("reveal-box").style.display = "none";
-        return;
-      }
+      if (!state.revealVisible) { $("reveal-box").style.display = "none"; return; }
       const p = await api("/api/reveal_plant");
+      if (!p || p.gain_a === undefined) { $("reveal-box").innerHTML = "線上模式無隱藏真實參數。"; $("reveal-box").style.display = "block"; return; }
       $("reveal-box").style.display = "block";
       $("reveal-box").innerHTML =
-        `<strong>真實隱藏參數 (僅供驗證):</strong><br>` +
-        `G(s) = ${p.gain} · e<sup>−${p.effective_dead_time}s</sup> / (${p.tau}s + 1)<br>` +
-        `Delay = ${p.delay_steps} steps (dt = ${p.dt} s) · noise σ = ${p.noise_std}`;
+        `<span style="color:var(--acid);"><strong>酸端 G_a(s):</strong> -${p.gain_a} · e<sup>−${p.effective_dead_time_a}s</sup> / (${p.tau_a}s + 1) [${p.delay_steps_a} steps]</span><br>` +
+        `<span style="color:var(--base);"><strong>鹼端 G_b(s):</strong> +${p.gain_b} · e<sup>−${p.effective_dead_time_b}s</sup> / (${p.tau_b}s + 1) [${p.delay_steps_b} steps]</span>`;
     }
 
-    function switchTab(tabName) {
-      document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tabName));
-      document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === `tab-${tabName}`));
-      requestAnimationFrame(() => {
-        if (tabName === "live") renderLiveCharts();
-        else if (tabName === "compare") renderComparison();
-        else if (tabName === "training") renderTraining();
-      });
+    function readDualBounds() {
+      return [
+        [Number($("b-akp-lo").value), Number($("b-akp-hi").value)],
+        [Number($("b-aki-lo").value), Number($("b-aki-hi").value)],
+        [Number($("b-akd-lo").value), Number($("b-akd-hi").value)],
+        [Number($("b-ahl-lo").value), Number($("b-ahl-hi").value)],
+        [Number($("b-bkp-lo").value), Number($("b-bkp-hi").value)],
+        [Number($("b-bki-lo").value), Number($("b-bki-hi").value)],
+        [Number($("b-bkd-lo").value), Number($("b-bkd-hi").value)],
+        [Number($("b-bhl-lo").value), Number($("b-bhl-hi").value)],
+      ];
     }
 
-    // Wire UI Events
-    document.querySelectorAll(".tab-btn").forEach(b => {
-      b.addEventListener("click", () => switchTab(b.dataset.tab));
-    });
+    function switchTab(name) {
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+      document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === `tab-${name}`));
+      requestAnimationFrame(() => { if (name === "live") renderLive(); else if (name === "compare") renderComparison(); else renderTraining(); });
+    }
 
-    document.querySelectorAll(".mode-group button").forEach(b => {
-      b.addEventListener("click", () => setMode(b.dataset.mode));
-    });
+    // Events
+    document.querySelectorAll(".tab-btn").forEach(b => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+    document.querySelectorAll(".mode-group button").forEach(b => b.addEventListener("click", () => setMode(b.dataset.mode)));
+    document.querySelectorAll(".spd-btn").forEach(b => b.addEventListener("click", () => {
+      state.speed = Number(b.dataset.spd);
+      document.querySelectorAll(".spd-btn").forEach(x => x.classList.toggle("btn-active", x === b));
+    }));
+    document.querySelectorAll(".gap-preset").forEach(b => b.addEventListener("click", () => {
+      $("slider-spb").value = b.dataset.b; $("slider-spa").value = b.dataset.a; updateGapDisplay(); renderLive();
+    }));
 
-    document.querySelectorAll(".spd-btn").forEach(b => {
-      b.addEventListener("click", () => {
-        state.speed = Number(b.dataset.spd);
-        document.querySelectorAll(".spd-btn").forEach(x => x.classList.toggle("btn-active", x === b));
-      });
-    });
-
-    document.querySelectorAll(".sp-preset").forEach(b => {
-      b.addEventListener("click", () => {
-        $("slider-sp").value = b.dataset.sp;
-        $("sp-val").textContent = Number(b.dataset.sp).toFixed(1);
-        $("kpi-sp").textContent = Number(b.dataset.sp).toFixed(2);
-      });
-    });
-
-    $("slider-sp").addEventListener("input", (e) => {
-      $("sp-val").textContent = Number(e.target.value).toFixed(1);
-      $("kpi-sp").textContent = Number(e.target.value).toFixed(2);
-    });
-    $("slider-manual-u").addEventListener("input", (e) => {
-      $("manual-u-val").textContent = `${Number(e.target.value).toFixed(1)}%`;
-    });
-    $("slider-dist-scale").addEventListener("input", (e) => {
-      $("dist-scale-val").textContent = `${Number(e.target.value).toFixed(1)}x`;
-    });
-
-    $("chk-auto-taum").addEventListener("change", (e) => {
-      const auto = e.target.checked;
-      $("slider-taum").disabled = auto;
-      $("taum-val").textContent = auto ? "Auto" : `${Number($("slider-taum").value).toFixed(1)} s`;
-    });
-    $("slider-taum").addEventListener("input", (e) => {
-      if (!$("chk-auto-taum").checked) {
-        $("taum-val").textContent = `${Number(e.target.value).toFixed(1)} s`;
-      }
-    });
+    $("slider-spa").addEventListener("input", () => { updateGapDisplay(); renderLive(); });
+    $("slider-spb").addEventListener("input", () => { updateGapDisplay(); renderLive(); });
+    $("slider-mua").addEventListener("input", e => $("mua-val").textContent = `${e.target.value}%`);
+    $("slider-mub").addEventListener("input", e => $("mub-val").textContent = `${e.target.value}%`);
+    $("slider-dist-scale").addEventListener("input", e => $("dist-scale-val").textContent = `${Number(e.target.value).toFixed(1)}x`);
+    $("chk-auto-taum").addEventListener("change", e => $("manual-taum-row").style.display = e.target.checked ? "none" : "flex");
+    $("chk-auto-mu").addEventListener("change", e => $("manual-mu-wrap").style.display = e.target.checked ? "none" : "flex");
+    $("slider-taum").addEventListener("input", e => $("taum-val").textContent = Number(e.target.value).toFixed(1));
+    $("chk-ia").addEventListener("change", e => $("badge-mode-a").textContent = e.target.checked ? "PID (I+D開)" : "PD (D開)");
+    $("chk-ib").addEventListener("change", e => $("badge-mode-b").textContent = e.target.checked ? "PID (I+D開)" : "PD (D開)");
 
     $("btn-play").addEventListener("click", () => state.playing ? stopPlaying() : startPlaying());
     $("btn-step").addEventListener("click", () => doStep(1));
@@ -1345,80 +1189,70 @@
       stopPlaying();
       const res = await api("/api/reset_sim", "POST", {});
       clearLive();
-      renderPipeQueue(res.delay_buffer);
+      renderPipe("pipe-cells-a", "pipe-info-a", res.delay_buffer_a, "251,113,133", state.delayA);
+      renderPipe("pipe-cells-b", "pipe-info-b", res.delay_buffer_b, "96,165,250", state.delayB);
     });
-
-    $("btn-dist-pos").addEventListener("click", () => { state.pendingDisturbance += 10.0; });
-    $("btn-dist-neg").addEventListener("click", () => { state.pendingDisturbance -= 10.0; });
+    $("btn-dist-alk").addEventListener("click", () => { state.pendingDist += 2.5; });
+    $("btn-dist-acd").addEventListener("click", () => { state.pendingDist -= 2.5; });
 
     $("btn-new-plant").addEventListener("click", async () => {
       stopPlaying();
-      const seedRaw = $("seed-input").value.trim();
-      const res = await api("/api/new_plant", "POST", {
-        seed: seedRaw === "" ? null : Number(seedRaw),
-        auto_collect: true,
-      });
+      const s = $("seed-input").value.trim();
+      const res = await api("/api/new_plant", "POST", { seed: s === "" ? null : Number(s), auto_collect: true });
       applyServerState(res);
       if (state.revealVisible) await refreshReveal();
     });
-
     $("btn-collect").addEventListener("click", async () => {
-      const res = await api("/api/collect_data", "POST", { duration: 300.0 });
+      const res = await api("/api/collect_data", "POST", { duration: 480.0 });
       state.trainingData = res.training_data;
-      state.initialPid = res.training_data.initial_pid;
-      updateParamCards();
       renderTraining();
       switchTab("training");
     });
-
     $("btn-reveal").addEventListener("click", async () => {
       state.revealVisible = !state.revealVisible;
       $("btn-reveal").textContent = state.revealVisible ? "隱藏真實參數" : "顯示真實參數";
       await refreshReveal();
     });
-
     $("btn-tune").addEventListener("click", async () => {
-      $("btn-tune").disabled = true;
-      $("btn-tune").textContent = "最佳化計算中...";
+      $("btn-tune").disabled = true; $("btn-tune").textContent = "雙邊最佳化計算中...";
       try {
-        const autoTaum = $("chk-auto-taum").checked;
-        const payload = {
-          tau_m: autoTaum ? null : Number($("slider-taum").value),
-          allow_derivative: $("chk-allow-d").checked,
-        };
-        const res = await api("/api/tune_vrft", "POST", payload);
+        const autoT = $("chk-auto-taum").checked;
+        const tm = autoT ? null : Number($("slider-taum").value);
+        const autoMu = $("chk-auto-mu").checked;
+        const muVal = autoMu ? null : Number($("input-mu").value);
+        const res = await api("/api/tune_vrft", "POST", {
+          bounds: readDualBounds(),
+          allow_integral_acid: $("chk-ia").checked,
+          allow_integral_base: $("chk-ib").checked,
+          select_excited_window: $("chk-pe-window").checked,
+          tau_m_acid: tm, tau_m_base: tm,
+          pd_dc_gain_acid: muVal, pd_dc_gain_base: muVal,
+          sp_acid: Number($("slider-spa").value),
+          sp_base: Number($("slider-spb").value),
+        });
         state.vrftResult = res.vrft_result;
         state.comparison = res.comparison;
         state.initialPid = res.initial_pid;
         updateParamCards();
         setMode("vrft_pid");
         renderComparison();
+        renderTraining();
         switchTab("compare");
-      } catch (err) {
-        alert(`VRFT 最佳化失敗: ${err.message}`);
-      } finally {
-        $("btn-tune").disabled = false;
-        $("btn-tune").textContent = "執行 VRFT 最佳化";
-      }
+      } catch (err) { alert(`雙邊 VRFT 失敗: ${err.message}`); }
+      finally { $("btn-tune").disabled = false; $("btn-tune").textContent = "執行雙邊 VRFT 最佳化"; }
     });
 
-    window.addEventListener("resize", () => {
-      renderLiveCharts();
-      renderComparison();
-      renderTraining();
-    });
+    window.addEventListener("resize", () => { renderLive(); renderComparison(); renderTraining(); });
 
-    // Boot
     async function init() {
+      updateGapDisplay();
       if (location.protocol === "file:") return;
       try {
         const s = await api("/api/state");
         state.connected = true;
         $("conn-dot").classList.remove("offline");
-        $("conn-text").textContent = `已連線 · Seed #${s.plant_seed}`;
         applyServerState(s);
       } catch (err) {
-        state.connected = false;
         $("conn-dot").classList.add("offline");
         $("conn-text").textContent = "後端連線失敗";
         console.error(err);
